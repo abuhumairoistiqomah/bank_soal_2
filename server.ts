@@ -3,6 +3,7 @@ import { buildResourceMetadata } from "./src/utils/resourceMetadata";
 import { gasRevisionUrl, parseDataRevisionStatus } from "./src/utils/dataRevision";
 import path from "path";
 import dotenv from "dotenv";
+import { getSubmissionPortalUrl, verifySubmissionPin } from "./src/utils/submissionPortal.server";
 import { defaultWorksheets } from "./src/data/defaultWorksheets";
 import {
   filterResourcesByContext,
@@ -21,6 +22,22 @@ app.use(express.json());
 // Health Check API
 app.get("/api/health", (req, res) => {
   res.json({ status: "ok", time: new Date().toISOString() });
+});
+
+// Temporary teacher entry gate. Never expose the PIN in the browser bundle.
+// The GAS Submission Portal must separately enforce access because its public
+// /exec URL remains directly reachable outside NEO ILMA.
+app.post("/api/submission-access", (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  if (!verifySubmissionPin(req.body?.pin)) {
+    return res.status(401).json({ success: false, error: "PIN akses tidak sesuai." });
+  }
+  try {
+    return res.json({ success: true, url: getSubmissionPortalUrl() });
+  } catch {
+    return res.status(500).json({ success: false, error: "Portal Submission belum dikonfigurasi." });
+  }
 });
 
 // Fetch Worksheets API Proxy

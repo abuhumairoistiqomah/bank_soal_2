@@ -10,6 +10,8 @@ import DashboardStats from "./components/DashboardStats";
 import DataFreshnessBar from "./components/DataFreshnessBar";
 import MyClassesPanel from "./components/MyClassesPanel";
 import ClassSelectionDialog from "./components/ClassSelectionDialog";
+import TeacherSubmissionShortcut from "./components/TeacherSubmissionShortcut";
+import SubmissionPinDialog from "./components/SubmissionPinDialog";
 import ClassRequiredState from "./components/ClassRequiredState";
 import WorksheetList from "./components/WorksheetList";
 import HistoricalExplorer from "./components/HistoricalExplorer";
@@ -257,6 +259,15 @@ export default function App() {
   // Selecting a class only updates Resource Finder and scrolls to it.
   const [activeView, setActiveView] =
     useState<"dashboard" | "settings">("dashboard");
+
+  // Submission entry is deliberately separate from learning and search state.
+  // /submission is a convenient address for school staff to open the PIN gate.
+  const [submissionGateOpen, setSubmissionGateOpen] = useState(() => {
+    if (typeof window === "undefined") return false;
+    const typedSubmissionPath = /(?:^|\/)submission\/?$/i.test(window.location.pathname);
+    const requestedSubmissionMode = new URLSearchParams(window.location.search).get("mode") === "submission";
+    return typedSubmissionPath || requestedSubmissionMode;
+  });
 
   const initialClassPreferencesRef =
     useRef<ClassPreferences | null>(null);
@@ -1034,11 +1045,15 @@ export default function App() {
       className="min-h-screen bg-slate-50 font-sans text-slate-800 antialiased selection:bg-blue-100 selection:text-blue-900"
     >
       <ClassSelectionDialog
-        open={requiresClassSelection}
+        open={requiresClassSelection && !submissionGateOpen}
         savedClasses={savedClasses}
-        onSelectClass={
-          handleGuidedClassSelect
-        }
+        onSelectClass={handleGuidedClassSelect}
+        onOpenSubmission={() => setSubmissionGateOpen(true)}
+      />
+
+      <SubmissionPinDialog
+        open={submissionGateOpen}
+        onClose={() => setSubmissionGateOpen(false)}
       />
 
       <Header
@@ -1170,6 +1185,13 @@ export default function App() {
                 }
               />
             )}
+          </div>
+        )}
+
+        {/* Secondary, staff-only route after the parent learning journey. */}
+        {activeView === "dashboard" && (
+          <div className="mt-8">
+            <TeacherSubmissionShortcut onOpen={() => setSubmissionGateOpen(true)} />
           </div>
         )}
       </main>

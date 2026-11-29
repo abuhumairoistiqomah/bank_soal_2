@@ -24,12 +24,14 @@ interface ClassSelectionDialogProps {
   open: boolean;
   savedClasses: string[];
   onSelectClass: (className: string) => void;
+  onOpenSubmission?: () => void;
 }
 
 export default function ClassSelectionDialog({
   open,
   savedClasses,
   onSelectClass,
+  onOpenSubmission,
 }: ClassSelectionDialogProps) {
   const defaultClass = useMemo(
     () =>
@@ -260,6 +262,20 @@ export default function ClassSelectionDialog({
               </div>
             </div>
           </div>
+
+          {onOpenSubmission && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4">
+              <p className="text-[11px] font-semibold text-slate-500">Guru yang ingin mengirim materi?</p>
+              <button
+                id="btn-submission-from-first-visit"
+                type="button"
+                onClick={onOpenSubmission}
+                className="min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-black text-slate-700 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-600"
+              >
+                Portal Guru · PIN
+              </button>
+            </div>
+          )}
 
           <div className="flex items-start gap-2 rounded-xl bg-slate-50 px-3.5 py-3 text-[11px] font-medium leading-relaxed text-slate-500">
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
