@@ -27,8 +27,11 @@ import {
   Layers,
   Search,
   X,
+  BookOpen,
 } from "lucide-react";
 import { getSmartLearningContext } from "../utils/smartContext";
+import { resourceMatchesClass } from "../utils/classTargets";
+import { scopeWorksheetsForResourceView } from "../utils/periodScope";
 import { getSubjectHomeData } from "../utils/subjectHome";
 
 interface WorksheetListProps {
@@ -318,6 +321,16 @@ export default function WorksheetList({
     );
   }, [worksheets, filters.academicYear]);
 
+  // Cascading Bab/Topik/Jenis options use the same period as results.
+  const periodScopedWorksheets = useMemo(() =>
+    scopeWorksheetsForResourceView(
+      worksheets,
+      filters.academicYear,
+      smartContext,
+    ),
+    [worksheets, filters.academicYear, smartContext],
+  );
+
   // 1. Classes with counts
   const classData = useMemo(() => {
     return getClassCounts(yearScopedWorksheets);
@@ -358,20 +371,20 @@ export default function WorksheetList({
   // 3. Chapters with counts for selected class & subject
   const chapterData = useMemo(() => {
     if (!isSubjectSelected) return { list: [], total: 0 };
-    return getChapterCounts(yearScopedWorksheets, filters.class, filters.subject);
-  }, [yearScopedWorksheets, filters.class, filters.subject, isSubjectSelected]);
+    return getChapterCounts(periodScopedWorksheets, filters.class, filters.subject);
+  }, [periodScopedWorksheets, filters.class, filters.subject, isSubjectSelected]);
 
   // 4. Topics with counts for selected class, subject & chapter
   const topicData = useMemo(() => {
     if (!isChapterSelected) return { list: [], total: 0 };
-    return getTopicCounts(yearScopedWorksheets, filters.class, filters.subject, filters.chapter);
-  }, [yearScopedWorksheets, filters.class, filters.subject, filters.chapter, isChapterSelected]);
+    return getTopicCounts(periodScopedWorksheets, filters.class, filters.subject, filters.chapter);
+  }, [periodScopedWorksheets, filters.class, filters.subject, filters.chapter, isChapterSelected]);
 
   // 5. Types with counts for selected class, subject, chapter & topic
   const typeData = useMemo(() => {
     if (!isTopicSelected) return { list: [], total: 0 };
-    return getTypeCounts(yearScopedWorksheets, filters.class, filters.subject, filters.chapter, filters.topic);
-  }, [yearScopedWorksheets, filters.class, filters.subject, filters.chapter, filters.topic, isTopicSelected]);
+    return getTypeCounts(periodScopedWorksheets, filters.class, filters.subject, filters.chapter, filters.topic);
+  }, [periodScopedWorksheets, filters.class, filters.subject, filters.chapter, filters.topic, isTopicSelected]);
 
   // ============================================================
   // STRICT ATOMIC FILTER RESET HANDLERS
@@ -503,6 +516,16 @@ export default function WorksheetList({
     filters.class,
     sortMode,
   ]);
+
+  const subjectPeriodTotal = useMemo(() => {
+    if (!isSubjectSelected) return 0;
+    return periodScopedWorksheets.filter(
+      (row) =>
+        row.subject.trim().toLocaleLowerCase("id-ID") ===
+          filters.subject.trim().toLocaleLowerCase("id-ID") &&
+        resourceMatchesClass(row.grade, filters.class),
+    ).length;
+  }, [periodScopedWorksheets, filters.class, filters.subject, isSubjectSelected]);
 
   // Controlled Pagination: avoids rendering thousands dari cards simultaneously
   const totalPages = Math.max(1, Math.ceil(sortedWorksheets.length / pageSize));
@@ -747,11 +770,26 @@ export default function WorksheetList({
         {/* Resource Cards Display Container */}
         <div id="worksheets-display-container">
           {sortedWorksheets.length === 0 ? (
-            <EmptyState
-              onReset={handleResetMaterialFilters}
-              message="Tidak ada sumber belajar yang cocok dengan filter atau kata kunci saat ini. Coba ubah jenjang kelas, bab, mata pelajaran, atau reset filter."
-              hasActiveFilters={true}
-            />
+            subjectPeriodTotal === 0 ? (
+              <div className="rounded-2xl border border-dashed border-amber-200 bg-amber-50/60 px-5 py-10 text-center" role="status">
+                <BookOpen className="mx-auto h-9 w-9 text-amber-600" />
+                <h4 className="mt-3 text-sm font-black text-slate-900">Belum ada materi untuk {filters.subject}</h4>
+                <p className="mx-auto mt-1.5 max-w-lg text-xs font-medium leading-relaxed text-slate-600">
+                  Materi kelas {filters.class}, {filters.academicYear}, Semester {smartContext.semester} belum tersedia.
+                  Mata pelajaran ini tetap ditampilkan agar Abu wa Ummu bisa menemukannya.
+                </p>
+                <button type="button" onClick={() => handleSubjectChange("All")}
+                  className="mt-4 inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl border border-blue-200 bg-white px-4 py-2 text-xs font-black text-blue-700 hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600">
+                  <ArrowLeft className="h-4 w-4" /> Kembali ke daftar mapel
+                </button>
+              </div>
+            ) : (
+              <EmptyState
+                onReset={handleResetMaterialFilters}
+                message="Tidak ada materi yang cocok dengan pencarian atau filter ini. Coba hapus kata kunci atau reset Saring Materi."
+                hasActiveFilters={true}
+              />
+            )
           ) : (
             <div className="space-y-6">
               {/* Responsive Cards Grid */}

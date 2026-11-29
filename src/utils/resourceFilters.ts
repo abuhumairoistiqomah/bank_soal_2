@@ -9,7 +9,7 @@ import {
   resourceMatchesClass,
   formatGradeDisplay,
 } from "./classTargets";
-import { normalizeSemester, resourceMatchesSemester } from "./smartContext";
+import { classifySemester, resourceMatchesSemester } from "./smartContext";
 
 // Direct alias references for internal & external compatibility
 export const parseClassesFromGrade = getTargetClasses;
@@ -711,9 +711,11 @@ export function filterAndSearchWorksheets(
         normalizeCompare(w.uploader),
         normalizeCompare(normalizeAcademicYear(w.academicYear)),
         normalizeCompare(
-          normalizeSemester(w.semester)
-            ? `semester ${normalizeSemester(w.semester)}`
-            : "semester umum"
+          classifySemester(w.semester) === "general"
+            ? "semester umum"
+            : classifySemester(w.semester) === "invalid"
+              ? "semester tidak valid"
+              : `semester ${classifySemester(w.semester)}`
         ),
       ];
 

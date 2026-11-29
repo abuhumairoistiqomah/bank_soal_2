@@ -20,10 +20,16 @@ export interface SmartLearningContext {
   selectedClass?: string;
 }
 
-export function normalizeSemester(value: unknown): "" | CanonicalSemester {
-  const text = String(value ?? "").trim().toLowerCase();
+export type SemesterClassification = CanonicalSemester | "general" | "invalid";
 
-  if (!text) return "";
+/**
+ * Distinguish genuinely blank/general material from invalid values like "3".
+ * The raw invalid value is retained in API data for diagnosis; it MUST NOT
+ * appear as universal material in semester-filtered learning views.
+ */
+export function classifySemester(value: unknown): SemesterClassification {
+  const text = String(value ?? "").trim().toLowerCase();
+  if (!text) return "general";
 
   if (
     text === "1" ||
@@ -33,9 +39,7 @@ export function normalizeSemester(value: unknown): "" | CanonicalSemester {
     text === "sem1" ||
     text === "ganjil" ||
     text === "odd"
-  ) {
-    return "1";
-  }
+  ) return "1";
 
   if (
     text === "2" ||
@@ -45,11 +49,16 @@ export function normalizeSemester(value: unknown): "" | CanonicalSemester {
     text === "sem2" ||
     text === "genap" ||
     text === "even"
-  ) {
-    return "2";
-  }
+  ) return "2";
 
-  return "";
+  return "invalid";
+}
+
+/** Compatibility helper for existing UI / search. Use classifySemester() to
+ * tell invalid values apart from genuine blanks. */
+export function normalizeSemester(value: unknown): "" | CanonicalSemester {
+  const status = classifySemester(value);
+  return status === "1" || status === "2" ? status : "";
 }
 
 export function getAcademicYearForDate(date: Date = new Date()): string {
@@ -80,13 +89,15 @@ export function resourceMatchesSemester(
   resourceSemester: unknown,
   selectedSemester: unknown,
 ): boolean {
-  const selected = normalizeSemester(selectedSemester);
+  const selectedText = String(selectedSemester ?? "").trim().toLowerCase();
+  if (!selectedText || selectedText === "all") return true;
 
-  // No valid semester constraint means "all semesters".
-  if (!selected) return true;
+  const selected = classifySemester(selectedSemester);
+  // Invalid semester filters must not silently become "All".
+  if (selected !== "1" && selected !== "2") return false;
 
-  const resource = normalizeSemester(resourceSemester);
-  return resource === "" || resource === selected;
+  const resource = classifySemester(resourceSemester);
+  return resource === "general" || resource === selected;
 }
 
 export function filterWorksheetsBySmartContext(

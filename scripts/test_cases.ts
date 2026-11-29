@@ -9,6 +9,9 @@ import {
   getAvailableSubjects,
   getAvailableChapters,
   getAvailableTopics,
+  getChapterCounts,
+  getTopicCounts,
+  getTypeCounts,
   getClassCounts,
   getWorksheetNumericId,
   sortWorksheetsByMode,
@@ -27,7 +30,9 @@ import {
   getSmartLearningContext,
   filterWorksheetsBySmartContext,
   resourceMatchesSemester,
+  classifySemester,
 } from "../src/utils/smartContext";
+import { scopeWorksheetsForResourceView } from "../src/utils/periodScope";
 import {
   activateClassPreference,
   addClassPreference,
@@ -641,23 +646,24 @@ assert(
   `Got total: ${v34SubjectHome.total}`
 );
 
+// V3.5.1 intentionally supersedes V3.4's subject visibility rule:
+// subjects from older years or the opposite semester remain in the catalog,
+// but their active-period material count is zero.
 assert(
   v34SubjectHome.list
+    .filter((item) => item.count > 0)
     .map((item) => item.name)
     .sort()
     .join("|") ===
     ["MATH", "SCIENCE"].sort().join("|"),
-  "V3.4 — only subjects with resources in the active learning context are shown",
+  "V3.4/V3.5.1 — active material counts still reflect only the current period",
   JSON.stringify(v34SubjectHome.list)
 );
 
 assert(
-  !v34SubjectHome.list.some(
-    (item) =>
-      item.name === "ARABIC" ||
-      item.name === "ENGLISH"
-  ),
-  "V3.4 — wrong Semester and old Academic Year subjects stay hidden from current Subject Home",
+  v34SubjectHome.list.some((item) => item.name === "ARABIC" && item.count === 0) &&
+  v34SubjectHome.list.some((item) => item.name === "ENGLISH" && item.count === 0),
+  "V3.4/V3.5.1 — out-of-period subjects remain visible as zero-material cards",
   JSON.stringify(v34SubjectHome.list)
 );
 
@@ -742,6 +748,88 @@ assert(
     "Animals|Energy|Matter",
   "V3.5 — manual title sort orders resource titles A-Z",
 );
+
+
+// ============================================================
+// V3.5.1 — ALL OBSERVED SUBJECTS + PERIOD-CONSISTENT FILTERS
+// ============================================================
+console.log("\n--- V3.5.1: SUBJECT CATALOG + SEMESTER FILTERS ---");
+
+const v351Rows: Worksheet[] = [
+  {id: "Q-1", grade: "2 Inter", subject: "MATH", chapter: "Numbers", topic: "Addition", type: "PDF", link: "#1", academicYear: "2025-2026", semester: "2"},
+  {id: "Q-2", grade: "2 Inter", subject: "SCIENCE", chapter: "Plants", topic: "Leaves", type: "PDF", link: "#2", academicYear: "2026-2027", semester: "1"},
+  {id: "Q-3", grade: "2 Inter", subject: "SCIENCE", chapter: "Animals", topic: "Cats", type: "Digital", link: "#3", academicYear: "2026-2027", semester: "2"},
+  {id: "Q-4", grade: "2 Inter", subject: "ENGLISH", chapter: "General", topic: "English", type: "PDF", link: "#4", academicYear: "2026-2027", semester: ""},
+  {id: "Q-5", grade: "2 Inter - 2 MQ", subject: "ARABIC", chapter: "Letters", topic: "Alif", type: "PDF", link: "#5", academicYear: "2025-2026", semester: "1"},
+  {id: "Q-6", grade: "3 Inter", subject: "HISTORY", chapter: "Other class", topic: "Old", type: "PDF", link: "#6", academicYear: "2026-2027", semester: "1"},
+  {id: "Q-7", grade: "2 Inter", subject: "SCIENCE", chapter: "Invalid chapter", topic: "Invalid topic", type: "Image", link: "#7", academicYear: "2026-2027", semester: "3"},
+];
+const v351Date = new Date("2026-10-19T12:00:00");
+const v351Context = getSmartLearningContext(v351Date);
+const v351Home = getSubjectHomeData(v351Rows, "2 Inter", v351Date);
+const v351ByName = (name: string) => v351Home.list.find(x => x.name === name);
+
+assert(v351ByName("MATH")?.count === 0,
+  "V3.5.1 — MATH stays visible even though only previous-year resources exist");
+assert(v351ByName("SCIENCE")?.count === 1,
+  "V3.5.1 — current-period SCIENCE counts only Semester 1");
+assert(v351ByName("ENGLISH")?.count === 1,
+  "V3.5.1 — general/blank Semester resources count toward current period");
+assert(v351ByName("ARABIC")?.count === 0,
+  "V3.5.1 — shared-grade historic subject appears in 2 Inter with zero count");
+assert(!v351ByName("HISTORY"),
+  "V3.5.1 — subjects belonging to another class are never leaked");
+assert(v351Home.total === 2 && v351Home.availableCount === 2 && v351Home.unavailableCount === 2,
+  "V3.5.1 — summary counts distinguish active materials from empty subjects",
+  JSON.stringify(v351Home));
+
+const v351CatalogHome = getSubjectHomeData(
+  v351Rows,
+  "2 Inter",
+  v351Date,
+  {"2 Inter": ["MATH", "ISLAMIC STUDIES"]},
+);
+assert(v351CatalogHome.list.some(x => x.name === "ISLAMIC STUDIES" && x.count === 0),
+  "V3.5.1 — verified official catalog can supply subjects absent from MASTER");
+assert(v351CatalogHome.list.filter(x => x.name.toLowerCase() === "math").length === 1,
+  "V3.5.1 — catalog and resource history do not double-count the same subject");
+
+const v351Period = scopeWorksheetsForResourceView(
+  v351Rows,
+  "2026-2027",
+  v351Context,
+);
+const v351Chapters = getChapterCounts(v351Period, "2 Inter", "SCIENCE");
+assert(v351Chapters.list.length === 1 && v351Chapters.list[0].name === "Plants",
+  "V3.5.1 — Chapter dropdown contains no other-semester or invalid-semester chapters",
+  JSON.stringify(v351Chapters));
+assert(getTopicCounts(v351Period, "2 Inter", "SCIENCE", "Plants").list[0].name === "Leaves",
+  "V3.5.1 — Topic options share the same period scope");
+assert(getTypeCounts(v351Period, "2 Inter", "SCIENCE", "Plants", "Leaves").list[0].name === "PDF",
+  "V3.5.1 — File Type options share the same period scope");
+assert(filterAndSearchWorksheets(v351Rows, {
+    selectedAcademicYear: "2026-2027", selectedSemester: "1",
+    selectedClass: "2 Inter", selectedSubject: "SCIENCE",
+    selectedChapter: "All", selectedTopic: "All", selectedType: "All", searchQuery: ""
+  }).map(x=>x.id).join("|") === "Q-2",
+  "V3.5.1 — resource results match period-scoped chapter counts");
+assert(scopeWorksheetsForResourceView(v351Rows, "2025-2026", v351Context).some(x=>x.id === "Q-1"),
+  "V3.5.1 — historical year is not accidentally restricted to the current semester");
+
+assert(classifySemester("") === "general" && classifySemester("3") === "invalid",
+  "V3.5.1 — invalid Semester values differ from intentional blanks");
+assert(resourceMatchesSemester("", "1") && resourceMatchesSemester("", "2"),
+  "V3.5.1 — blank Semester remains universal");
+assert(!resourceMatchesSemester("3", "1") && !resourceMatchesSemester("3", "2"),
+  "V3.5.1 — invalid resource Semester never masquerades as general material");
+assert(!resourceMatchesSemester("1", "3"),
+  "V3.5.1 — invalid Semester filter never silently becomes unrestricted");
+assert(filterAndSearchWorksheets(v351Rows, {
+    selectedAcademicYear: "2026-2027", selectedSemester: "1",
+    selectedClass: "2 Inter", selectedSubject: "SCIENCE",
+    selectedChapter: "All", selectedTopic: "All", selectedType: "All", searchQuery: "semester umum"
+  }).length === 0,
+  "V3.5.1 — search never indexes invalid Semester 3 as 'semester umum'");
 
 console.log("\n==================================================");
 console.log(`TEST SUMMARY: ${passed} passed, ${failed} failed.`);
