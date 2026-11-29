@@ -9,8 +9,8 @@
  * therefore remains visible in either Semester 1 or Semester 2.
  */
 
-import type { Worksheet } from "../types";
-import { resourceMatchesClass } from "./classTargets";
+import type { Worksheet } from "../types.js";
+import { resourceMatchesClass } from "./classTargets.js";
 
 export type CanonicalSemester = "1" | "2";
 

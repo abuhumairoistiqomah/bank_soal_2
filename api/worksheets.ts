@@ -1,11 +1,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { buildResourceMetadata } from "../src/utils/resourceMetadata";
-import { gasRevisionUrl, parseDataRevisionStatus } from "../src/utils/dataRevision";
+import { buildResourceMetadata } from "../src/utils/resourceMetadata.js";
+import { gasRevisionUrl, parseDataRevisionStatus } from "../src/utils/dataRevision.js";
 import {
   filterResourcesByContext,
   parseContextualFilters,
   responseContext,
-} from "../src/utils/contextualApi";
+} from "../src/utils/contextualApi.js";
 
 const DEFAULT_GAS_URL =
   process.env.APPS_SCRIPT_URL ||

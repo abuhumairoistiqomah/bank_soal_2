@@ -3,9 +3,9 @@
  * Counts in classCounts are membership counts (shared-grade rows appear in both
  * relevant classes); totalResources always counts physical MASTER rows once.
  */
-import type { Worksheet } from "../types";
-import { getTargetClasses } from "./classTargets";
-import { normalizeAcademicYear, normalizeSubject, normalizeChapter, normalizeTopic } from "./resourceFilters";
+import type { Worksheet } from "../types.js";
+import { getTargetClasses } from "./classTargets.js";
+import { normalizeAcademicYear, normalizeSubject, normalizeChapter, normalizeTopic } from "./resourceFilters.js";
 
 export interface ResourceMetadata {
   version: 1;

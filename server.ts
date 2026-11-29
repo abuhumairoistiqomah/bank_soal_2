@@ -1,14 +1,14 @@
 import express from "express";
-import { buildResourceMetadata } from "./src/utils/resourceMetadata";
-import { gasRevisionUrl, parseDataRevisionStatus } from "./src/utils/dataRevision";
+import { buildResourceMetadata } from "./src/utils/resourceMetadata.js";
+import { gasRevisionUrl, parseDataRevisionStatus } from "./src/utils/dataRevision.js";
 import path from "path";
 import dotenv from "dotenv";
-import { defaultWorksheets } from "./src/data/defaultWorksheets";
+import { defaultWorksheets } from "./src/data/defaultWorksheets.js";
 import {
   filterResourcesByContext,
   parseContextualFilters,
   responseContext,
-} from "./src/utils/contextualApi";
+} from "./src/utils/contextualApi.js";
 
 dotenv.config();
 

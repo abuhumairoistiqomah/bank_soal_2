@@ -1,4 +1,4 @@
-import { Worksheet } from "../types";
+import type { Worksheet } from "../types.js";
 
 /**
  * ============================================================

@@ -1,0 +1,23 @@
+NEO ILMA V3.7.2i — Node ESM hotfix from V3.7.2h
+
+REPLACE (8 TS files + package config):
+api/worksheets.ts
+server.ts
+src/utils/resourceMetadata.ts
+src/utils/resourceFilters.ts
+src/utils/classConfig.ts
+src/utils/smartContext.ts
+src/data/defaultWorksheets.ts
+src/types.ts
+package.json
+
+ADD:
+scripts/test_vercel_esm_runtime.mjs
+README_V3_7_2i_NODE_ESM_HARDENING.md
+PATCH_MANIFEST_V3_7_2i.txt
+
+UNTOUCHED:
+src/config/submissionBridge.ts (PIN + GAS URL), the whole React UI,
+src/utils/smartCache.ts, Code.gs, Submission GAS app, API behavior and metadata.
+
+IMPORTANT: Apps Script returning HTML instead of JSON is a separate connection/configuration issue. Check APPS_SCRIPT_URL in Vercel.

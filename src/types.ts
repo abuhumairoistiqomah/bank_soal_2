@@ -2,7 +2,7 @@
  * Types for NEO ILMA Learning Resource Bank
  */
 
-export * from "./utils/classConfig";
+export * from "./utils/classConfig.js";
 
 export interface Worksheet {
   id: string;
