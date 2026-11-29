@@ -1,5 +1,6 @@
 import React from "react";
 import { Worksheet } from "../types";
+import { classifyResourcePurpose } from "../utils/resourcePurpose";
 import {
   normalizeSubject,
   normalizeChapter,
@@ -21,6 +22,8 @@ import {
   UserRound,
   CalendarRange,
   Hash,
+  ClipboardCheck,
+  BookOpen,
 } from "lucide-react";
 
 interface ResourceCardProps {
@@ -28,6 +31,41 @@ interface ResourceCardProps {
   selectedClass?: string;
   key?: React.Key;
 }
+
+// All three views (subject, history, and free search) share this component.
+// Use static Tailwind classes so the AI Studio/Vite build can find them.
+const cardPurposeStyle = {
+  action: {
+    card: "border-emerald-300 bg-emerald-50/85 hover:border-emerald-500 hover:shadow-emerald-100/75",
+    divider: "border-emerald-200/90",
+    title: "group-hover:text-emerald-800",
+    badge: "border-emerald-300 bg-emerald-100 text-emerald-900",
+    badgeIcon: "text-emerald-800",
+    button: "bg-emerald-700 hover:bg-emerald-800 shadow-emerald-100 focus-visible:ring-emerald-700",
+    buttonIcon: "text-emerald-100",
+    buttonText: "Kerjakan",
+  },
+  study: {
+    card: "border-amber-200 bg-[#FFF7E8] hover:border-amber-400 hover:shadow-amber-100/75",
+    divider: "border-amber-200/80",
+    title: "group-hover:text-amber-900",
+    badge: "border-amber-300 bg-amber-100 text-amber-950",
+    badgeIcon: "text-amber-800",
+    button: "bg-amber-800 hover:bg-amber-900 shadow-amber-100 focus-visible:ring-amber-800",
+    buttonIcon: "text-amber-100",
+    buttonText: "Pelajari",
+  },
+  unspecified: {
+    card: "border-slate-200/90 bg-white hover:border-blue-400 hover:shadow-blue-50/50",
+    divider: "border-slate-100",
+    title: "group-hover:text-blue-600",
+    badge: "",
+    badgeIcon: "",
+    button: "bg-blue-600 hover:bg-blue-700 shadow-blue-100 focus-visible:ring-blue-600",
+    buttonIcon: "text-blue-200",
+    buttonText: "Buka",
+  },
+} as const;
 
 export function renderFormatBadge(typeString: string) {
   const normCompare = normalizeCompare(typeString);
@@ -44,8 +82,8 @@ export function renderFormatBadge(typeString: string) {
     );
   } else if (isPdf) {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 border border-emerald-200/80 px-2.5 py-1 text-xs font-extrabold text-emerald-700 shadow-3xs tracking-tight">
-        <FileText className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+      <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 border border-slate-200 px-2.5 py-1 text-xs font-extrabold text-slate-700 shadow-3xs tracking-tight">
+        <FileText className="h-3.5 w-3.5 text-slate-600 shrink-0" />
         PDF
       </span>
     );
@@ -80,19 +118,21 @@ export default function ResourceCard({ worksheet, selectedClass }: ResourceCardP
     selectedClass && selectedClass !== "All"
       ? [selectedClass]
       : targetClasses;
-  const lowerType = normalizeCompare(worksheet.type);
-  const isLearningMaterial = lowerType.includes("learning material") || lowerType.includes("materi");
-  const isQuiz = lowerType.includes("quiz") || lowerType.includes("kuis");
-  const buttonText = isQuiz ? "Open Quiz →" : isLearningMaterial ? "Open Material →" : "Open →";
+  const resourcePurpose = classifyResourcePurpose({
+    type: worksheet.type,
+    taskName: worksheet.taskName,
+    topic: worksheet.topic,
+  });
+  const styles = cardPurposeStyle[resourcePurpose];
 
   return (
     <div
       id={`worksheet-card-${worksheet.id}`}
-      className="group relative flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 hover:border-blue-400 hover:shadow-lg hover:shadow-blue-50/50 transition-all"
+      className={`group relative flex flex-col justify-between rounded-2xl border p-5 transition-all hover:shadow-lg ${styles.card}`}
     >
       {/* Top Row: Subject (Left) + Format Type Badge (Right) */}
       <div>
-        <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+        <div className={`flex items-center justify-between gap-2 border-b pb-3 ${styles.divider}`}>
           <div className="flex items-center gap-1.5">
             <Library className="h-3.5 w-3.5 text-blue-600" />
             <span className="text-xs font-extrabold uppercase tracking-wider text-blue-900">
@@ -105,9 +145,23 @@ export default function ResourceCard({ worksheet, selectedClass }: ResourceCardP
           </div>
         </div>
 
+        {/* Purpose label is explicit; never mislabel a format-only PDF as homework. */}
+        {resourcePurpose !== "unspecified" && (
+          <div className="pt-3">
+            <span className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide ${styles.badge}`}>
+              {resourcePurpose === "action" ? (
+                <ClipboardCheck className={`h-3.5 w-3.5 shrink-0 ${styles.badgeIcon}`} aria-hidden="true" />
+              ) : (
+                <BookOpen className={`h-3.5 w-3.5 shrink-0 ${styles.badgeIcon}`} aria-hidden="true" />
+              )}
+              {resourcePurpose === "action" ? "Untuk Dikerjakan" : "Untuk Dipelajari"}
+            </span>
+          </div>
+        )}
+
         {/* TASK NAME — dominant individual resource title. Legacy rows fall back to Topic. */}
         <div className="pt-3 pb-2.5">
-          <h4 className="font-display text-base sm:text-lg font-black tracking-tight text-slate-900 group-hover:text-blue-600 transition-colors leading-snug">
+          <h4 className={`font-display text-base sm:text-lg font-black tracking-tight text-slate-900 transition-colors leading-snug ${styles.title}`}>
             {displayTaskName}
           </h4>
         </div>
@@ -190,7 +244,7 @@ export default function ResourceCard({ worksheet, selectedClass }: ResourceCardP
       </div>
 
       {/* BOTTOM ROW: ID (Subtle secondary) + Direct Open Action Button */}
-      <div className="flex items-center justify-between gap-3 pt-4 mt-3 border-t border-slate-100">
+      <div className={`flex items-center justify-between gap-3 border-t pt-4 mt-3 ${styles.divider}`}>
         <div className="flex items-center gap-1 text-[11px] font-mono font-medium text-slate-400">
           <Hash className="h-3 w-3 text-slate-300" />
           <span>ID: {worksheet.id}</span>
@@ -203,8 +257,8 @@ export default function ResourceCard({ worksheet, selectedClass }: ResourceCardP
           aria-label={`Buka ${displayTaskName}`}
           className="inline-flex items-center gap-1.5 min-h-[40px] rounded-xl bg-blue-600 px-4 py-2 text-xs font-extrabold text-white transition-all hover:bg-blue-700 shadow-xs shadow-blue-100 active:scale-97 cursor-pointer focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:outline-none"
         >
-          <span>{buttonText}</span>
-          <ExternalLink className="h-3.5 w-3.5 text-blue-200" />
+          <span>{styles.buttonText}</span>
+          <ExternalLink className={`h-3.5 w-3.5 ${styles.buttonIcon}`} />
         </a>
       </div>
     </div>

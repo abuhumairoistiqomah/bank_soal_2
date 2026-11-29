@@ -3,7 +3,6 @@ import { buildResourceMetadata } from "./src/utils/resourceMetadata";
 import { gasRevisionUrl, parseDataRevisionStatus } from "./src/utils/dataRevision";
 import path from "path";
 import dotenv from "dotenv";
-import { getSubmissionPortalUrl, verifySubmissionPin } from "./src/utils/submissionPortal.server";
 import { defaultWorksheets } from "./src/data/defaultWorksheets";
 import {
   filterResourcesByContext,
@@ -27,16 +26,19 @@ app.get("/api/health", (req, res) => {
 // Temporary teacher entry gate. Never expose the PIN in the browser bundle.
 // The GAS Submission Portal must separately enforce access because its public
 // /exec URL remains directly reachable outside NEO ILMA.
-app.post("/api/submission-access", (req, res) => {
+app.post("/api/submission-access", async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
-  if (!verifySubmissionPin(req.body?.pin)) {
-    return res.status(401).json({ success: false, error: "PIN akses tidak sesuai." });
-  }
   try {
+    // Lazy-load the teacher gate: failures in that optional route must not
+    // prevent the independent Resource API from starting in AI Studio.
+    const { getSubmissionPortalUrl, verifySubmissionPin } = await import("./src/utils/submissionPortal.server");
+    if (!verifySubmissionPin(req.body?.pin)) {
+      return res.status(401).json({ success: false, error: "PIN akses tidak sesuai." });
+    }
     return res.json({ success: true, url: getSubmissionPortalUrl() });
   } catch {
-    return res.status(500).json({ success: false, error: "Portal Submission belum dikonfigurasi." });
+    return res.status(500).json({ success: false, error: "Portal Guru sementara tidak tersedia." });
   }
 });
 

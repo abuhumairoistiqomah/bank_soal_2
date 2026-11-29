@@ -43,6 +43,7 @@ import {
   pruneSmartCache,
 } from "./utils/smartCache";
 import { resourceRequestDeduper } from "./utils/requestDeduper";
+import { describeApiHttpError } from "./utils/apiDiagnostics";
 
 
 const GAS_URL_STORAGE_KEY = "neo_ilma_gas_url";
@@ -219,7 +220,7 @@ async function requestResourceRows(endpoint: string): Promise<Worksheet[]> {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const response = await fetchWithTimeout(endpoint);
-        if (!response.ok) throw new Error(`Resource API HTTP ${response.status}`);
+        if (!response.ok) throw await describeApiHttpError(response, "Resource API");
         const payload = await parseJsonResponse(response);
         if (payload.success !== true || !Array.isArray(payload.data)) {
           throw new Error(typeof payload.error === "string" ? payload.error : "Resource API returned invalid data.");
@@ -237,7 +238,7 @@ async function requestResourceRows(endpoint: string): Promise<Worksheet[]> {
 async function requestMetadata(endpoint: string): Promise<ResourceMetadata> {
   return resourceRequestDeduper.run(`metadata:${endpoint}`, async () => {
     const response = await fetchWithTimeout(endpoint);
-    if (!response.ok) throw new Error(`Metadata API HTTP ${response.status}`);
+    if (!response.ok) throw await describeApiHttpError(response, "Metadata API");
     const payload = await parseJsonResponse(response);
     const next = payload.metadata as ResourceMetadata | undefined;
     if (payload.success !== true || !next || next.version !== 1) throw new Error("Metadata unavailable");
@@ -751,9 +752,7 @@ export default function App() {
           );
 
         if (!response.ok) {
-          throw new Error(
-            `HTTP Error ${response.status}`,
-          );
+          throw await describeApiHttpError(response, "Resource API");
         }
 
         const responseData =
@@ -981,6 +980,7 @@ export default function App() {
               Data belum berhasil disinkronkan: {error}
               <button type="button" onClick={() => void fetchWorksheets(gasUrl, { manual: true, showErrorWithCachedData: true })}
                 className="ml-3 font-black text-blue-700 underline">Coba lagi</button>
+              <a href="/api/health" target="_blank" rel="noopener noreferrer" className="ml-3 font-black text-blue-700 underline">Cek status API</a>
             </div>
           )}
           <DataFreshnessBar lastUpdatedAt={lastUpdatedAt} isRefreshing={refreshing} usingCachedData={usingCachedData} />
@@ -1020,6 +1020,7 @@ export default function App() {
               Data belum berhasil disinkronkan: {error}
               <button type="button" onClick={() => void fetchWorksheets(gasUrl, { manual: true, showErrorWithCachedData: true })}
                 className="ml-3 font-black text-blue-700 underline">Coba lagi</button>
+              <a href="/api/health" target="_blank" rel="noopener noreferrer" className="ml-3 font-black text-blue-700 underline">Cek status API</a>
             </div>
           )}
           <DataFreshnessBar lastUpdatedAt={lastUpdatedAt} isRefreshing={refreshing} usingCachedData={usingCachedData} />
@@ -1097,6 +1098,10 @@ export default function App() {
                   <RefreshCw className="h-3 w-3" />
                   Retry
                 </button>
+                <a href="/api/health" target="_blank" rel="noopener noreferrer"
+                  className="inline-block pt-1 text-xs font-extrabold text-blue-700 underline hover:text-blue-900">
+                  Cek status API
+                </a>
               </div>
             </div>
           </div>
