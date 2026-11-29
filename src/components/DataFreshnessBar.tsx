@@ -8,6 +8,7 @@ import {
 interface DataFreshnessBarProps {
   lastUpdatedAt?: number | null;
   isRefreshing?: boolean;
+  usingCachedData?: boolean;
 }
 
 function isSameLocalDay(
@@ -83,6 +84,7 @@ function formatLastUpdated(
 export default function DataFreshnessBar({
   lastUpdatedAt,
   isRefreshing = false,
+  usingCachedData = false,
 }: DataFreshnessBarProps) {
   const updateLabel =
     formatLastUpdated(
@@ -107,11 +109,11 @@ export default function DataFreshnessBar({
           <p className="text-xs font-black text-slate-900">
             {isRefreshing
               ? "Memperbarui data NEO ILMA..."
-              : "Data tersambung"}
+              : usingCachedData ? "Menampilkan data tersimpan" : lastUpdatedAt ? "Data tersambung" : "Menunggu koneksi data"}
           </p>
 
           <p className="mt-0.5 text-[10px] font-medium text-slate-500 sm:text-[11px]">
-            Materi akan diperbarui otomatis ketika sumber data berubah.
+            {usingCachedData ? "Data tersimpan dapat digunakan sambil menunggu sinkronisasi." : "Data diperiksa otomatis setiap pergantian jam."}
           </p>
         </div>
       </div>
@@ -121,7 +123,7 @@ export default function DataFreshnessBar({
         <span>
           {isRefreshing
             ? "Sedang memperbarui..."
-            : `Terakhir diperbarui: ${updateLabel}`}
+            : `Terakhir tersinkron: ${updateLabel}`}
         </span>
       </div>
     </div>

@@ -1,0 +1,37 @@
+NEO ILMA REVISION WRITER HOOK — EXAMPLE ONLY
+=============================================
+
+This is NOT activated in the project. Do not paste blindly.
+Integrate into the actual Submission Portal / legacy scanner Apps Script
+ONLY after reviewing all MASTER modification paths.
+
+function markNeoIlmaMasterRevisionAfterCommit_(spreadsheet) {
+  var sheet = spreadsheet.getSheetByName('NEO_ILMA_REVISION');
+  if (!sheet) throw new Error('NEO_ILMA_REVISION must be initialized first.');
+
+  // Called only AFTER the successful MASTER commit, ideally within the
+  // writer's existing lock/transaction boundary.
+  SpreadsheetApp.flush();
+  var now = new Date();
+  var token = 'r' + Utilities.formatDate(now, 'GMT', 'yyyyMMdd_HHmmss_SSS')
+    + '_' + Math.floor(Math.random() * 1000000000);
+  sheet.getRange(2, 1, 1, 2).setValues([[token, now.toISOString()]]);
+  SpreadsheetApp.flush();
+
+  // DO NOT change column C (Complete_Coverage) here.
+  // Only an administrator can enable it AFTER auditing every write path.
+}
+
+Example placement:
+
+  [append/approve to MASTER succeeds]
+  markNeoIlmaMasterRevisionAfterCommit_(ss);
+  [return success]
+
+Review the concurrency and locking semantics of each writer. A lock
+inside one Apps Script project does not automatically make other script
+projects share the same transaction. Staged SUBMISSIONS/PENDING entries
+are NOT published resources: they should NOT update MASTER revision.
+
+Remember manual sheet edits/deletes and scanner imports. Apps Script
+onEdit triggers do not fire from writes made by another script.

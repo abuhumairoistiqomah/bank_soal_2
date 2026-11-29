@@ -25,6 +25,9 @@ var CONFIG = {
   // Defaults to "Sheet1" or "Worksheets". If not found, uses the first sheet.
   SHEET_NAME: "Sheet1",
 
+  // Optional V3.7 marker. This is NEVER created or changed by doGet.
+  REVISION_SHEET_NAME: "NEO_ILMA_REVISION",
+
   // Legacy records without a Subject will default to this value.
   DEFAULT_SUBJECT: "Math"
 };
@@ -34,6 +37,12 @@ var CONFIG = {
 // =====================================================
 function doGet(e) {
   try {
+    // Optional lightweight check. Never calls getWorksheets() or scans MASTER.
+    if (e && e.parameter && String(e.parameter.view || "") === "revision") {
+      return createJsonResponse(getNeoIlmaRevisionStatus_());
+    }
+
+    // Legacy /exec behavior is intentionally unchanged: always an array.
     var worksheets = getWorksheets();
     return createJsonResponse(worksheets);
   } catch (err) {
@@ -42,6 +51,72 @@ function doGet(e) {
       error: "Error loading worksheets: " + err.message
     });
   }
+}
+
+// =====================================================
+// OPTIONAL DATA REVISION CONTRACT (V3.7.1)
+// =====================================================
+// A revision is TRUSTED only after ALL Master-writing paths are wired:
+// portal approval, bulk approval, legacy scanner, manual cell edits,
+// and any other scripts. A script property cannot be shared between
+// independently deployed Apps Script projects, so use a shared Sheet tab.
+//
+// NEO_ILMA_REVISION:
+// A1 Revision | B1 Updated_At | C1 Complete_Coverage
+// A2 <opaque marker> | B2 <ISO 8601 UTC> | C2 TRUE/FALSE
+//
+// GET ?view=revision always reads at most three cells; never scans MASTER.
+// If the tab is absent, or Complete_Coverage is not TRUE, ready=false.
+function getNeoIlmaRevisionStatus_() {
+  var base = {
+    kind: "neo-ilma-revision-v1",
+    ready: false,
+    revision: null,
+    updatedAt: null,
+    reason: "tracker_missing"
+  };
+  var ss = getSpreadsheet();
+  var sheet = ss.getSheetByName(CONFIG.REVISION_SHEET_NAME);
+  if (!sheet || sheet.getLastRow() < 2) return base;
+
+  var values = sheet.getRange(2, 1, 1, 3).getValues()[0];
+  var revision = String(values[0] || "").trim();
+  var updatedAt = values[1] instanceof Date
+    ? values[1].toISOString()
+    : String(values[1] || "").trim();
+  var coverage = values[2] === true || String(values[2] || "").toLowerCase() === "true";
+
+  if (!coverage) {
+    base.reason = "coverage_incomplete";
+    return base;
+  }
+  if (!/^[A-Za-z0-9._:-]{1,100}$/.test(revision) || !updatedAt || isNaN(Date.parse(updatedAt))) {
+    base.reason = "invalid_marker";
+    return base;
+  }
+  return {
+    kind: "neo-ilma-revision-v1",
+    ready: true,
+    revision: revision,
+    updatedAt: updatedAt,
+    reason: null
+  };
+}
+
+/**
+ * Optional one-time setup from the Apps Script editor. Does NOT make the
+ * revision trusted; C2 stays FALSE until every writer has been integrated.
+ * Safe to run again: existing markers and coverage are never overwritten.
+ */
+function setupNeoIlmaRevisionTracker() {
+  var ss = getSpreadsheet();
+  var sheet = ss.getSheetByName(CONFIG.REVISION_SHEET_NAME);
+  if (!sheet) sheet = ss.insertSheet(CONFIG.REVISION_SHEET_NAME);
+  sheet.getRange(1, 1, 1, 3).setValues([["Revision", "Updated_At", "Complete_Coverage"]]);
+  if (sheet.getLastRow() < 2) {
+    sheet.getRange(2, 1, 1, 3).setValues([["", "", false]]);
+  }
+  return getNeoIlmaRevisionStatus_();
 }
 
 // =====================================================

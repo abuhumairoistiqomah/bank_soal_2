@@ -10,6 +10,7 @@ import {
 import type {
   SubjectHomeData,
 } from "../utils/subjectHome";
+import FreeSearchShortcut from "./FreeSearchShortcut";
 
 interface SubjectHomeProps {
   data: SubjectHomeData;
@@ -49,7 +50,7 @@ export default function SubjectHome({
   return (
     <section
       id="subject-home"
-      className="space-y-5"
+      className="scroll-mt-24 space-y-5"
       aria-labelledby="subject-home-title"
     >
       <div className="overflow-hidden rounded-3xl border border-blue-100 bg-gradient-to-br from-white via-blue-50/60 to-indigo-50/50 shadow-xs">
@@ -63,6 +64,7 @@ export default function SubjectHome({
 
               <h2
                 id="subject-home-title"
+                tabIndex={-1}
                 className="font-display text-xl font-black tracking-tight text-slate-950 sm:text-2xl"
               >
                 Pilih Mata Pelajaran
@@ -161,6 +163,10 @@ export default function SubjectHome({
           </div>
         </>
       )}
+
+      {/* Optional exploration is AFTER the subject list, never before it.
+          Resource View has its own shortcut so no duplicated CTA appears. */}
+      <FreeSearchShortcut placement="home" />
     </section>
   );
 }

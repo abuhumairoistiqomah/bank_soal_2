@@ -1,0 +1,1588 @@
+<script>
+const STATE={
+  bootstrap:null,
+  batchRows:[],
+  adminPin:"",
+  quickMode:"LINK",
+  quickRouteReady:true,
+  quickSubmitting:false,
+  routeRequestToken:0,
+  selectedFiles:[],
+  fileStatuses:[],
+  multiUploading:false,
+  accessToken:""
+};
+
+const STORAGE_KEYS={
+  uploader:"neo_ilma_submission_uploader",
+  portalSession:"neo_ilma_submission_access_session_v1"
+};
+
+const WHATSAPP_ADMIN_NUMBER="6281325245959";
+const WHATSAPP_APPROVAL_MESSAGE=[
+  "Assalamu'alaikum warahmatullahi wabarakatuh",
+  "Admin, saya sudah upload file di portal submission Neo Ilma V2. Tolong diapprove ya."
+].join(String.fromCharCode(10));
+
+document.addEventListener("DOMContentLoaded",initPortal);
+
+function initPortal(){
+  bindTabs();
+  bindQuickForm();
+  bindBatch();
+  bindMySubmissions();
+  bindAdmin();
+  document.getElementById("portalAccessForm").addEventListener("submit",submitPortalAccessPin);
+  // The token is session-scoped: it is not shared with another browser tab.
+  try{ STATE.accessToken=sessionStorage.getItem(STORAGE_KEYS.portalSession)||""; }
+  catch(ignore){ STATE.accessToken=""; }
+  if(STATE.accessToken){
+    loadPortalAfterAccess();
+  }else{
+    showPortalAccessGate("");
+  }
+}
+
+function showPortalAccessGate(message){
+  document.getElementById("portalApp").classList.add("hidden");
+  document.getElementById("portalAccessGate").classList.remove("hidden");
+  document.getElementById("portalAccessError").textContent=message||"";
+  document.getElementById("portalAccessSubmit").disabled=false;
+  setLoading(false);
+  window.setTimeout(function(){document.getElementById("portalAccessPin").focus();},0);
+}
+
+function submitPortalAccessPin(event){
+  event.preventDefault();
+  const pin=document.getElementById("portalAccessPin").value.trim();
+  const button=document.getElementById("portalAccessSubmit");
+  const error=document.getElementById("portalAccessError");
+  if(!/^[0-9]{6}$/.test(pin)){
+    error.textContent="Masukkan PIN 6 digit.";
+    return;
+  }
+  button.disabled=true;
+  error.textContent="Memeriksa PIN...";
+  google.script.run
+    .withSuccessHandler(function(result){
+      if(!result||!result.success||!result.accessToken){
+        button.disabled=false;
+        error.textContent="Akses ditolak.";
+        return;
+      }
+      STATE.accessToken=result.accessToken;
+      document.getElementById("portalAccessPin").value="";
+      try{ sessionStorage.setItem(STORAGE_KEYS.portalSession,STATE.accessToken); }
+      catch(ignore){}
+      loadPortalAfterAccess();
+    })
+    .withFailureHandler(function(err){
+      button.disabled=false;
+      error.textContent=getErrorMessage(err);
+      document.getElementById("portalAccessPin").value="";
+      document.getElementById("portalAccessPin").focus();
+    })
+    .unlockSubmissionPortal(pin);
+}
+
+function loadPortalAfterAccess(){
+  document.getElementById("portalAccessError").textContent="Menyiapkan portal...";
+  google.script.run
+    .withSuccessHandler(function(data){
+      STATE.bootstrap=data;
+      hydratePortal(data);
+      document.getElementById("portalAccessToken").value=STATE.accessToken;
+      document.getElementById("portalAccessGate").classList.add("hidden");
+      document.getElementById("portalApp").classList.remove("hidden");
+      setLoading(false);
+    })
+    .withFailureHandler(function(err){
+      STATE.accessToken="";
+      try{sessionStorage.removeItem(STORAGE_KEYS.portalSession);}catch(ignore){}
+      showPortalAccessGate("Sesi perlu diperbarui. Masukkan PIN lagi. " + getErrorMessage(err));
+    })
+    .getPortalBootstrap(STATE.accessToken);
+}
+
+function hydratePortal(data){
+  populateSelect("grade",data.grades||[],"Pilih kelas");
+  populateTeacherSelects(data.teachers||[]);
+  hydratePeriodSelects(data);
+  updateSubjectOptions();
+  updateTypeOptions();
+
+  const singleLimit=Number(data.maxUploadBytes||0);
+  const multiLimit=Number(data.maxMultiItemBytes||0);
+  const maxFiles=Number(data.maxMultiFiles||0);
+
+  if(singleLimit){
+    document.getElementById("fileHelp").textContent=
+      ("Pilih satu atau beberapa file. 1 file maks " + (formatBytes(singleLimit)) + "; multi-file maks " + (formatBytes(multiLimit)) + " per file.");
+  }
+
+  document.getElementById("fileSelectionLimit").textContent=
+    maxFiles?("Maks " + (maxFiles) + " file"):"";
+
+  if(data.adminEnabled){
+    document.getElementById("adminTabButton").classList.remove("hidden");
+  }
+
+  restoreUploader();
+  refreshAdaptiveMode();
+}
+
+function populateTeacherSelects(teachers){
+  ["uploader","batchUploader","mineUploader"].forEach(id=>
+    populateSelect(id,teachers,"Pilih guru")
+  );
+}
+
+function hydratePeriodSelects(data){
+  const years=Array.isArray(data.academicYears)?data.academicYears:[];
+  const defaultYear=String(data.defaultAcademicYear||"").trim();
+  const semesterOptions=Array.isArray(data.semesterOptions)?data.semesterOptions:["1","2"];
+  const defaultSemester=String(data.defaultSemester||"").trim();
+
+  populateAcademicYearSelect("academicYear",years,defaultYear);
+  populateAcademicYearSelect("batchAcademicYear",years,defaultYear);
+  populateSemesterSelect("semester",semesterOptions,defaultSemester);
+  populateSemesterSelect("batchSemester",semesterOptions,defaultSemester);
+}
+
+function populateAcademicYearSelect(id,values,defaultValue){
+  const select=document.getElementById(id);
+  if(!select)return;
+
+  const unique=[];
+  (values||[]).forEach(value=>pushUniqueCaseInsensitive(unique,value));
+  select.innerHTML="";
+
+  const empty=document.createElement("option");
+  empty.value="";
+  empty.textContent="Pilih tahun ajaran";
+  select.appendChild(empty);
+
+  unique
+    .sort((a,b)=>String(b).localeCompare(String(a),undefined,{numeric:true,sensitivity:"base"}))
+    .forEach(value=>{
+      const option=document.createElement("option");
+      option.value=value;
+      option.textContent=value;
+      select.appendChild(option);
+    });
+
+  if(defaultValue&&unique.some(value=>normalizeComparable(value)===normalizeComparable(defaultValue))){
+    select.value=defaultValue;
+  }
+}
+
+function populateSemesterSelect(id,values,defaultValue){
+  const select=document.getElementById(id);
+  if(!select)return;
+  select.innerHTML="";
+
+  const empty=document.createElement("option");
+  empty.value="";
+  empty.textContent="Pilih semester";
+  select.appendChild(empty);
+
+  (values||[]).forEach(value=>{
+    const clean=String(value||"").trim();
+    if(clean!=="1"&&clean!=="2")return;
+    const option=document.createElement("option");
+    option.value=clean;
+    option.textContent="Semester "+clean;
+    select.appendChild(option);
+  });
+
+  if(defaultValue==="1"||defaultValue==="2")select.value=defaultValue;
+}
+
+function restorePeriodDefaults(){
+  if(!STATE.bootstrap)return;
+  const academicYear=document.getElementById("academicYear");
+  const semester=document.getElementById("semester");
+  const defaultYear=String(STATE.bootstrap.defaultAcademicYear||"").trim();
+  const defaultSemester=String(STATE.bootstrap.defaultSemester||"").trim();
+
+  if(academicYear&&defaultYear)academicYear.value=defaultYear;
+  if(semester&&(defaultSemester==="1"||defaultSemester==="2"))semester.value=defaultSemester;
+}
+
+function restoreUploader(){
+  const saved=localStorage.getItem(STORAGE_KEYS.uploader);
+  if(!saved)return;
+
+  ["uploader","batchUploader","mineUploader"].forEach(id=>{
+    const el=document.getElementById(id);
+    if(el&&[...el.options].some(o=>o.value===saved)){
+      el.value=saved;
+    }
+  });
+}
+
+function rememberUploader(value){
+  if(!value)return;
+
+  localStorage.setItem(STORAGE_KEYS.uploader,value);
+
+  ["uploader","batchUploader","mineUploader"].forEach(id=>{
+    const el=document.getElementById(id);
+    if(el&&[...el.options].some(o=>o.value===value)){
+      el.value=value;
+    }
+  });
+}
+
+function bindTabs(){
+  document.querySelectorAll(".tab-btn").forEach(button=>{
+    button.addEventListener("click",()=>switchTab(button.dataset.tab));
+  });
+}
+
+function switchTab(name){
+  document.querySelectorAll(".tab-btn").forEach(button=>
+    button.classList.toggle("active",button.dataset.tab===name)
+  );
+
+  document.querySelectorAll(".tab-panel").forEach(panel=>
+    panel.classList.toggle("active",panel.id===("tab-" + (name)))
+  );
+}
+
+function showUploadLiveStatus(options){
+  options=options||{};
+
+  const title=
+    options.title!==undefined
+      ?options.title
+      :"Mengunggah file...";
+
+  const detail=
+    options.detail!==undefined
+      ?options.detail
+      :"Mohon jangan tutup halaman selama proses upload.";
+
+  const percent=
+    options.percent!==undefined
+      ?options.percent
+      :null;
+
+  const indeterminate=Boolean(options.indeterminate);
+  const complete=Boolean(options.complete);
+  const error=Boolean(options.error);
+
+  const box=document.getElementById("uploadLiveStatus");
+  const spinner=document.getElementById("uploadLiveSpinner");
+  const check=document.getElementById("uploadLiveCheck");
+  const bar=document.getElementById("uploadLiveBar");
+  const percentEl=document.getElementById("uploadLivePercent");
+
+  box.classList.remove("hidden","complete","error");
+  if(complete)box.classList.add("complete");
+  if(error)box.classList.add("error");
+
+  spinner.classList.toggle("hidden",complete||error);
+  check.classList.toggle("hidden",!complete);
+
+  document.getElementById("uploadLiveTitle").textContent=title;
+  document.getElementById("uploadLiveDetail").textContent=detail;
+
+  bar.classList.toggle("indeterminate",Boolean(indeterminate));
+
+  if(indeterminate){
+    bar.style.width="38%";
+    percentEl.textContent="";
+  }else if(percent!==null){
+    const safe=Math.max(0,Math.min(100,Number(percent)||0));
+    bar.style.width=((safe) + "%");
+    percentEl.textContent=((Math.round(safe)) + "%");
+  }else{
+    bar.style.width="0%";
+    percentEl.textContent="";
+  }
+}
+
+function updateMultiUploadLiveStatus(done,total,currentFile=""){
+  const safeTotal=Math.max(1,Number(total)||1);
+  const safeDone=Math.max(0,Math.min(safeTotal,Number(done)||0));
+  const percent=(safeDone/safeTotal)*100;
+
+  showUploadLiveStatus({
+    title:("Mengunggah " + (safeTotal) + " file..."),
+    detail:
+      safeDone>=safeTotal
+        ?((safeDone) + " dari " + (safeTotal) + " file selesai.")
+        :((safeDone) + " dari " + (safeTotal) + " file selesai" + (currentFile?(" | sekarang: " + (currentFile)):"")),
+    percent,
+    indeterminate:false
+  });
+}
+
+function finishUploadLiveStatus(successCount,totalCount){
+  const success=Number(successCount)||0;
+  const total=Math.max(1,Number(totalCount)||1);
+  const allSuccess=success===total;
+
+  showUploadLiveStatus({
+    title:allSuccess?"Upload selesai":"Proses upload selesai",
+    detail:((success) + " dari " + (total) + " file berhasil masuk staging."),
+    percent:100,
+    indeterminate:false,
+    complete:allSuccess,
+    error:success===0
+  });
+}
+
+function hideUploadLiveStatus(){
+  document.getElementById("uploadLiveStatus").classList.add("hidden");
+}
+
+function showApprovalContact(){
+  const link=document.getElementById("whatsappApprovalLink");
+  link.href=
+    ("https://wa.me/" + (WHATSAPP_ADMIN_NUMBER) + "?text=" + (encodeURIComponent(WHATSAPP_APPROVAL_MESSAGE)));
+
+  document.getElementById("approvalContact").classList.remove("hidden");
+}
+
+function hideApprovalContact(){
+  document.getElementById("approvalContact").classList.add("hidden");
+}
+
+
+function bindQuickForm(){
+  const uploader=document.getElementById("uploader");
+  const grade=document.getElementById("grade");
+  const subject=document.getElementById("subject");
+  const type=document.getElementById("type");
+  const file=document.getElementById("resourceFile");
+  const form=document.getElementById("quickForm");
+
+  uploader.addEventListener("change",e=>rememberUploader(e.target.value));
+
+  grade.addEventListener("change",()=>{
+    updateSubjectOptions();
+    refreshAdaptiveMode();
+  });
+
+  subject.addEventListener("change",()=>{
+    updateChapterOptions();
+    refreshAdaptiveMode();
+  });
+
+  type.addEventListener("change",refreshAdaptiveMode);
+  file.addEventListener("change",handleSelectedFiles);
+
+  form.addEventListener("submit",event=>{
+    event.preventDefault();
+    submitQuick(false);
+  });
+
+  document.getElementById("submitSimilar")
+    .addEventListener("click",()=>submitQuick(true));
+}
+
+function updateSubjectOptions(){
+  const grade=document.getElementById("grade").value;
+  const select=document.getElementById("subject");
+  const allSubjects=STATE.bootstrap?.subjects||[];
+
+  if(!grade){
+    populateSelect("subject",allSubjects,"Pilih kelas dahulu");
+    select.disabled=true;
+    updateChapterOptions();
+    return;
+  }
+
+  // Semua Mata Pelajaran tetap tersedia.
+  // Kelas hanya menjadi konteks untuk cascading Bab.
+  populateSelect("subject",allSubjects,"Pilih mata pelajaran");
+  select.disabled=false;
+  updateChapterOptions();
+}
+
+function updateTypeOptions(){
+  // Jenis File bersifat global:
+  // LOOKUPS + master + active TYPE_ROUTING.
+  populateSelect("type",STATE.bootstrap?.types||[],"Pilih jenis file");
+}
+
+function updateChapterOptions(){
+  const grade=document.getElementById("grade").value;
+  const subject=document.getElementById("subject").value;
+  const list=document.getElementById("chapterOptions");
+
+  list.innerHTML="";
+
+  if(!grade||!subject)return;
+
+  getChaptersForGradeSubject(grade,subject).forEach(chapter=>{
+    const option=document.createElement("option");
+    option.value=chapter;
+    list.appendChild(option);
+  });
+}
+
+function getSubjectsForGrade(grade){
+  const index=STATE.bootstrap?.cascadeIndex?.subjectsByClass||{};
+  const targets=parseTargetClasses(grade);
+  const merged=[];
+
+  targets.forEach(target=>
+    (index[normalizeComparable(target)]||[])
+      .forEach(value=>pushUniqueCaseInsensitive(merged,value))
+  );
+
+  return naturalSort(merged);
+}
+
+function getChaptersForGradeSubject(grade,subject){
+  const index=STATE.bootstrap?.cascadeIndex?.chaptersByClassSubject||{};
+  const targets=parseTargetClasses(grade);
+  const merged=[];
+
+  targets.forEach(target=>{
+    const key=
+      normalizeComparable(target)+"||"+normalizeComparable(subject);
+
+    (index[key]||[])
+      .forEach(value=>pushUniqueCaseInsensitive(merged,value));
+  });
+
+  return naturalSort(merged);
+}
+
+function getSelectedTypeRoute(){
+  const selected=val("type");
+  if(!selected)return null;
+
+  return (STATE.bootstrap?.typeRouting||[]).find(route=>
+    normalizeComparable(route.type)===normalizeComparable(selected)
+  )||null;
+}
+
+function refreshAdaptiveMode(){
+  const type=val("type");
+  const typeRoute=getSelectedTypeRoute();
+
+  STATE.routeRequestToken++;
+  const token=STATE.routeRequestToken;
+
+  if(!type){
+    setQuickInputMode("LINK");
+    STATE.quickRouteReady=true;
+    setRouteStatus(
+      "neutral",
+      "Pilih Jenis File. Portal akan menentukan apakah resource memakai upload file atau link."
+    );
+    updateQuickButtonState();
+    return;
+  }
+
+  // Backward compatible: Types that have not yet been migrated into
+  // TYPE_ROUTING continue to work as legacy link resources.
+  if(!typeRoute){
+    setQuickInputMode("LINK");
+    STATE.quickRouteReady=true;
+    setRouteStatus(
+      "warning",
+      '"' + type + '" belum memiliki TYPE_ROUTING aktif. Untuk sementara portal memakai mode Link.'
+    );
+    updateQuickButtonState();
+    return;
+  }
+
+  const mode=String(typeRoute.uploadMode||"").toUpperCase();
+
+  if(mode==="LINK"){
+    setQuickInputMode("LINK");
+    STATE.quickRouteReady=true;
+    setRouteStatus(
+      "success",
+      ((type) + " menggunakan mode LINK | tidak perlu upload file ke Drive.")
+    );
+    updateQuickButtonState();
+    return;
+  }
+
+  if(mode!=="FILE"){
+    setQuickInputMode("LINK");
+    STATE.quickRouteReady=false;
+    setRouteStatus(
+      "error",
+      'Upload_Mode untuk "' + type + '" tidak valid. Gunakan FILE atau LINK di TYPE_ROUTING.'
+    );
+    updateQuickButtonState();
+    return;
+  }
+
+  setQuickInputMode("FILE");
+  STATE.quickRouteReady=false;
+
+  const grade=val("grade");
+  const subject=val("subject");
+
+  if(!grade||!subject){
+    setRouteStatus(
+      "neutral",
+      ((type) + " menggunakan mode FILE. Pilih Kelas dan Mata Pelajaran untuk memeriksa folder tujuan.")
+    );
+    updateQuickButtonState();
+    return;
+  }
+
+  setRouteStatus("loading","Memeriksa folder tujuan...");
+  updateQuickButtonState();
+
+  google.script.run
+    .withSuccessHandler(result=>{
+      if(token!==STATE.routeRequestToken)return;
+
+      if(result?.success&&result.uploadMode==="FILE"){
+        STATE.quickRouteReady=true;
+        setRouteStatus(
+          "success",
+          ("Siap upload -> " + (result.folderName) + " | " + (result.grade) + " / " + (result.subject) + " / " + (result.storageCategory))
+        );
+      }else{
+        STATE.quickRouteReady=false;
+        setRouteStatus(
+          "error",
+          result?.message||"Folder tujuan belum dapat digunakan."
+        );
+      }
+
+      updateQuickButtonState();
+    })
+    .withFailureHandler(err=>{
+      if(token!==STATE.routeRequestToken)return;
+
+      STATE.quickRouteReady=false;
+      setRouteStatus("error",getErrorMessage(err));
+      updateQuickButtonState();
+    })
+    .getUploadRoutePreview({grade,subject,type,portalAccessToken:STATE.accessToken});
+}
+
+function setQuickInputMode(mode){
+  STATE.quickMode=mode;
+
+  const linkField=document.getElementById("linkField");
+  const link=document.getElementById("link");
+  const fileField=document.getElementById("fileField");
+  const file=document.getElementById("resourceFile");
+
+  const isFile=mode==="FILE";
+
+  linkField.classList.toggle("hidden",isFile);
+  link.disabled=isFile;
+  link.required=!isFile;
+
+  fileField.classList.toggle("hidden",!isFile);
+  file.disabled=!isFile;
+  file.required=isFile;
+
+  if(!isFile){
+    file.value="";
+    STATE.selectedFiles=[];
+    STATE.fileStatuses=[];
+    renderSelectedFiles();
+  }
+
+  updateQuickButtonLabels();
+}
+
+function updateQuickButtonLabels(){
+  const primary=document.getElementById("submitQuick");
+  const similar=document.getElementById("submitSimilar");
+
+  if(STATE.quickSubmitting){
+    primary.textContent=
+      STATE.quickMode==="FILE"?"Uploading...":"Submitting...";
+    similar.textContent=
+      STATE.quickMode==="FILE"?"Uploading...":"Submitting...";
+    return;
+  }
+
+  if(STATE.quickMode==="FILE"){
+    const count=(STATE.selectedFiles||[]).length;
+
+    primary.textContent=
+      count>1?("Upload " + (count) + " Files"):"Upload & Submit";
+
+    similar.textContent=
+      count>1?("Upload " + (count) + " & Add Similar"):"Upload & Add Similar";
+  }else{
+    primary.textContent="Submit Resource";
+    similar.textContent="Submit & Add Similar";
+  }
+}
+
+function setRouteStatus(kind,message){
+  const box=document.getElementById("routeStatus");
+  box.className=("route-status field-span-2 " + (kind));
+  box.textContent=message;
+}
+
+function handleSelectedFiles(){
+  const input=document.getElementById("resourceFile");
+  const files=Array.from(input.files||[]);
+
+  if(files.length){
+    hideApprovalContact();
+    hideUploadLiveStatus();
+  }
+  const maxFiles=Number(STATE.bootstrap?.maxMultiFiles||20);
+  const singleLimit=Number(STATE.bootstrap?.maxUploadBytes||0);
+  const multiLimit=Number(STATE.bootstrap?.maxMultiItemBytes||0);
+
+  if(files.length>maxFiles){
+    showNotice(
+      "quickNotice",
+      "error",
+      ("Terlalu banyak file. Maksimum " + (maxFiles) + " file dalam satu batch.")
+    );
+    input.value="";
+    STATE.selectedFiles=[];
+    STATE.fileStatuses=[];
+    renderSelectedFiles();
+    updateQuickButtonState();
+    return false;
+  }
+
+  const effectiveLimit=files.length>1?multiLimit:singleLimit;
+  const tooLarge=files.find(file=>effectiveLimit&&file.size>effectiveLimit);
+
+  if(tooLarge){
+    showNotice(
+      "quickNotice",
+      "error",
+      ((tooLarge.name) + " terlalu besar (" + (formatBytes(tooLarge.size)) + "). Batas untuk mode ini " + (formatBytes(effectiveLimit)) + ".")
+    );
+    input.value="";
+    STATE.selectedFiles=[];
+    STATE.fileStatuses=[];
+    renderSelectedFiles();
+    updateQuickButtonState();
+    return false;
+  }
+
+  STATE.selectedFiles=files;
+  STATE.fileStatuses=files.map(()=>({
+    state:"waiting",
+    message:"Menunggu"
+  }));
+
+  renderSelectedFiles();
+
+  if(files.length){
+    const total=files.reduce((sum,file)=>sum+file.size,0);
+    showNotice(
+      "quickNotice",
+      "success",
+      ((files.length) + " file siap | total " + (formatBytes(total)))
+    );
+  }
+
+  updateQuickButtonState();
+  return true;
+}
+
+function renderSelectedFiles(){
+  const wrapper=document.getElementById("fileSelection");
+  const list=document.getElementById("selectedFileList");
+  const count=document.getElementById("fileSelectionCount");
+  const size=document.getElementById("fileSelectionSize");
+  const files=STATE.selectedFiles||[];
+
+  wrapper.classList.toggle("hidden",files.length===0);
+
+  if(!files.length){
+    count.textContent="0 file dipilih";
+    size.textContent="0 B";
+    list.innerHTML="";
+    resetMultiProgress();
+    return;
+  }
+
+  const totalSize=files.reduce((sum,file)=>sum+file.size,0);
+  count.textContent=((files.length) + " file dipilih");
+  size.textContent=formatBytes(totalSize);
+
+  list.innerHTML=files.map((file,index)=>{
+    const status=STATE.fileStatuses[index]||{
+      state:"waiting",
+      message:"Menunggu"
+    };
+
+    return ("\n      <div class=\"selected-file-row\">\n        <div class=\"selected-file-main\">\n          <div class=\"selected-file-name\">" + (escapeHtml(file.name)) + "</div>\n          <div class=\"selected-file-meta\">" + (formatBytes(file.size)) + (file.type?(" | " + (escapeHtml(file.type))):"") + "</div>\n        </div>\n        <div class=\"file-upload-status " + (escapeAttribute(status.state)) + "\">\n          " + (escapeHtml(status.message)) + "\n        </div>\n      </div>\n    ");
+  }).join("");
+}
+
+function setFileStatus(index,state,message){
+  if(!STATE.fileStatuses[index]){
+    STATE.fileStatuses[index]={state:"waiting",message:"Menunggu"};
+  }
+
+  STATE.fileStatuses[index].state=state;
+  STATE.fileStatuses[index].message=message;
+  renderSelectedFiles();
+}
+
+function showMultiProgress(done,total){
+  const box=document.getElementById("multiProgress");
+  const bar=document.getElementById("multiProgressBar");
+  const text=document.getElementById("multiProgressText");
+
+  box.classList.remove("hidden");
+
+  const percent=total?Math.round((done/total)*100):0;
+  bar.style.width=((percent) + "%");
+  text.textContent=((percent) + "% | " + (done) + "/" + (total));
+}
+
+function resetMultiProgress(){
+  const box=document.getElementById("multiProgress");
+  const bar=document.getElementById("multiProgressBar");
+  const text=document.getElementById("multiProgressText");
+
+  box.classList.add("hidden");
+  bar.style.width="0%";
+  text.textContent="0 / 0";
+}
+
+function readFileAsBase64(file){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+
+    reader.onload=()=>{
+      const result=String(reader.result||"");
+      const commaIndex=result.indexOf(",");
+
+      if(commaIndex===-1){
+        reject(new Error(("Tidak dapat membaca " + (file.name) + ".")));
+        return;
+      }
+
+      resolve(result.slice(commaIndex+1));
+    };
+
+    reader.onerror=()=>reject(
+      reader.error||new Error(("Tidak dapat membaca " + (file.name) + "."))
+    );
+
+    reader.readAsDataURL(file);
+  });
+}
+
+function callMultiFileServer(payload){
+  return new Promise((resolve,reject)=>{
+    google.script.run
+      .withSuccessHandler(resolve)
+      .withFailureHandler(reject)
+      .submitMultiFileItem(Object.assign({},payload,{portalAccessToken:STATE.accessToken}));
+  });
+}
+
+async function submitMultipleFiles(addSimilar){
+  const files=[...(STATE.selectedFiles||[])];
+
+  if(files.length<2){
+    return;
+  }
+
+  const metadata=collectQuickPayload();
+  const total=files.length;
+  const results=[];
+
+  hideApprovalContact();
+  STATE.multiUploading=true;
+  setQuickSubmitting(true);
+  showMultiProgress(0,total);
+  updateMultiUploadLiveStatus(0,total,files[0]?.name||"");
+
+  for(let index=0;index<files.length;index++){
+    const file=files[index];
+
+    try{
+      updateMultiUploadLiveStatus(index,total,file.name);
+      setFileStatus(index,"reading","Membaca...");
+      const base64Data=await readFileAsBase64(file);
+
+      setFileStatus(index,"uploading","Uploading...");
+
+      const result=await callMultiFileServer({
+        uploader:metadata.uploader,
+        academicYear:metadata.academicYear,
+        semester:metadata.semester,
+        grade:metadata.grade,
+        subject:metadata.subject,
+        chapter:metadata.chapter,
+        topic:metadata.topic,
+        taskName:metadata.taskName,
+        type:metadata.type,
+        fileName:file.name,
+        mimeType:file.type||"application/octet-stream",
+        fileSize:file.size,
+        base64Data
+      });
+
+      results.push({
+        index,
+        fileName:file.name,
+        ...result
+      });
+
+      if(result?.success){
+        setFileStatus(
+          index,
+          "success",
+          result.assignedTaskName||"Sukses"
+        );
+      }else{
+        setFileStatus(
+          index,
+          "error",
+          result?.message||"Gagal"
+        );
+      }
+
+    }catch(err){
+      results.push({
+        index,
+        fileName:file.name,
+        success:false,
+        message:getErrorMessage(err)
+      });
+
+      setFileStatus(index,"error",getErrorMessage(err));
+    }
+
+    showMultiProgress(index+1,total);
+    updateMultiUploadLiveStatus(
+      index+1,
+      total,
+      index+1<total?files[index+1].name:""
+    );
+  }
+
+  STATE.multiUploading=false;
+  setQuickSubmitting(false);
+
+  const successResults=results.filter(item=>item.success);
+  const failedResults=results.filter(item=>!item.success);
+
+  finishUploadLiveStatus(successResults.length,total);
+
+  if(successResults.length>0){
+    showApprovalContact();
+  }
+
+  if(failedResults.length===0){
+    const firstName=successResults[0]?.assignedTaskName||metadata.taskName;
+    const lastName=successResults[successResults.length-1]?.assignedTaskName||firstName;
+
+    showNotice(
+      "quickNotice",
+      "success",
+      ((successResults.length) + " file berhasil diupload | " + (firstName) + (successResults.length>1?(" -> " + (lastName)):""))
+    );
+
+    if(addSimilar){
+      clearFilePicker();
+    }else{
+      resetQuickFormAfterSubmit();
+    }
+
+    return;
+  }
+
+  // Safety: after a partial batch, clear the browser file picker so a
+  // second click cannot accidentally re-upload files that already succeeded.
+  const failedNames=failedResults
+    .map(item=>item.fileName)
+    .slice(0,4)
+    .join(", ");
+
+  showNotice(
+    "quickNotice",
+    "warning",
+    ((successResults.length) + " berhasil, " + (failedResults.length) + " gagal. File picker dikosongkan untuk mencegah upload ulang yang sudah sukses." + (failedNames?(" Gagal: " + (failedNames) + (failedResults.length>4?"...":"")):""))
+  );
+
+  document.getElementById("resourceFile").value="";
+  STATE.selectedFiles=[];
+  updateQuickButtonState();
+}
+
+function clearFilePicker(){
+  const input=document.getElementById("resourceFile");
+  input.value="";
+  STATE.selectedFiles=[];
+  STATE.fileStatuses=[];
+  renderSelectedFiles();
+  updateQuickButtonState();
+  input.focus();
+}
+
+function collectQuickPayload(){
+  return{
+    uploader:val("uploader"),
+    academicYear:val("academicYear"),
+    semester:val("semester"),
+    grade:val("grade"),
+    subject:val("subject"),
+    chapter:val("chapter"),
+    topic:val("topic"),
+    taskName:val("taskName"),
+    type:val("type"),
+    link:val("link"),
+    portalAccessToken:STATE.accessToken
+  };
+}
+
+function submitQuick(addSimilar){
+  const form=document.getElementById("quickForm");
+
+  if(!form.reportValidity())return;
+
+  const uploader=val("uploader");
+  rememberUploader(uploader);
+
+  if(STATE.quickMode==="FILE"){
+    if(!STATE.quickRouteReady){
+      showNotice(
+        "quickNotice",
+        "error",
+        "Folder tujuan belum siap. Periksa Kelas, Mata Pelajaran, Jenis File, dan FOLDER_ROUTING."
+      );
+      return;
+    }
+
+    const files=Array.from(document.getElementById("resourceFile").files||[]);
+
+    if(!files.length){
+      showNotice("quickNotice","warning","Pilih file yang akan diupload.");
+      return;
+    }
+
+    if(files.length>1){
+      submitMultipleFiles(addSimilar);
+      return;
+    }
+
+    // Exactly one file:
+    // Preserve the proven HTML-form upload path and attach the session.
+    document.getElementById("portalAccessToken").value=STATE.accessToken;
+    hideApprovalContact();
+    showUploadLiveStatus({
+      title:"Mengunggah 1 file...",
+      detail:((files[0].name) + " | Mohon jangan tutup halaman."),
+      indeterminate:true
+    });
+    setQuickSubmitting(true);
+
+    google.script.run
+      .withSuccessHandler(result=>{
+        setQuickSubmitting(false);
+        handleQuickSubmitResult(result,addSimilar);
+      })
+      .withFailureHandler(err=>{
+        setQuickSubmitting(false);
+        showUploadLiveStatus({
+          title:"Upload gagal",
+          detail:getErrorMessage(err),
+          percent:100,
+          error:true
+        });
+        showNotice("quickNotice","error",getErrorMessage(err));
+      })
+      .submitAdaptiveResource(form);
+
+    return;
+  }
+
+  const payload=collectQuickPayload();
+  setQuickSubmitting(true);
+
+  google.script.run
+    .withSuccessHandler(result=>{
+      setQuickSubmitting(false);
+      handleQuickSubmitResult(result,addSimilar);
+    })
+    .withFailureHandler(err=>{
+      setQuickSubmitting(false);
+      showNotice("quickNotice","error",getErrorMessage(err));
+    })
+    .submitResource(payload);
+}
+
+function handleQuickSubmitResult(result,addSimilar){
+  const wasFileUpload=STATE.quickMode==="FILE";
+
+  if(!result?.success){
+    if(wasFileUpload){
+      showUploadLiveStatus({
+        title:"Upload gagal",
+        detail:result?.message||"Submission gagal.",
+        percent:100,
+        error:true
+      });
+    }
+
+    const extra=result?.duplicateInfo?.id
+      ?(" (" + (result.duplicateInfo.id) + ")")
+      :"";
+
+    showNotice(
+      "quickNotice",
+      result?.duplicate?"warning":"error",
+      (result?.message||"Submission gagal.")+extra
+    );
+    return;
+  }
+
+  const assigned=result.assignedTaskName
+    ?(" | " + (result.assignedTaskName))
+    :"";
+
+  const destination=result.folderName
+    ?(" | folder " + (result.folderName))
+    :"";
+
+  if(wasFileUpload){
+    showUploadLiveStatus({
+      title:"Upload selesai",
+      detail:("1 file berhasil masuk staging" + (result.folderName?(" | folder " + (result.folderName)):"") + "."),
+      percent:100,
+      complete:true
+    });
+    showApprovalContact();
+  }
+
+  showNotice(
+    "quickNotice",
+    "success",
+    ("Berhasil: " + (result.submissionId) + (assigned) + (destination))
+  );
+
+  if(addSimilar){
+    if(STATE.quickMode==="FILE"){
+      clearFilePicker();
+    }else{
+      const link=document.getElementById("link");
+      link.value="";
+      link.focus();
+    }
+
+    updateQuickButtonState();
+    return;
+  }
+
+  resetQuickFormAfterSubmit();
+}
+
+function resetQuickFormAfterSubmit(){
+  const uploader=val("uploader");
+
+  document.getElementById("quickForm").reset();
+  document.getElementById("portalAccessToken").value=STATE.accessToken;
+  STATE.selectedFiles=[];
+  STATE.fileStatuses=[];
+  renderSelectedFiles();
+
+  if(uploader){
+    document.getElementById("uploader").value=uploader;
+  }
+
+  restorePeriodDefaults();
+  updateSubjectOptions();
+  updateTypeOptions();
+  document.getElementById("chapterOptions").innerHTML="";
+  refreshAdaptiveMode();
+}
+
+function setQuickSubmitting(value){
+  STATE.quickSubmitting=Boolean(value);
+  updateQuickButtonState();
+}
+
+function updateQuickButtonState(){
+  const blockedByRoute=
+    STATE.quickMode==="FILE"&&!STATE.quickRouteReady;
+
+  const noFileSelected=
+    STATE.quickMode==="FILE"&&(STATE.selectedFiles||[]).length===0;
+
+  const disabled=
+    STATE.quickSubmitting||blockedByRoute||noFileSelected;
+
+  document.getElementById("submitQuick").disabled=disabled;
+  document.getElementById("submitSimilar").disabled=disabled;
+
+  updateQuickButtonLabels();
+}
+
+function bindBatch(){
+  document.getElementById("batchUploader")
+    .addEventListener("change",e=>rememberUploader(e.target.value));
+
+  document.getElementById("previewBatch")
+    .addEventListener("click",previewBatch);
+
+  document.getElementById("submitBatch")
+    .addEventListener("click",submitBatchRows);
+}
+
+function previewBatch(){
+  const text=val("batchInput").trim();
+  const preview=document.getElementById("batchPreview");
+  const button=document.getElementById("submitBatch");
+
+  if(!text){
+    STATE.batchRows=[];
+    preview.innerHTML="";
+    button.disabled=true;
+    showNotice("batchNotice","warning","Paste data terlebih dahulu.");
+    return;
+  }
+
+  const rows=text
+    .split(/\r?\n/)
+    .map(line=>line.trimEnd())
+    .filter(Boolean)
+    .map((line,index)=>{
+      const columns=line.split("\t");
+      const row={
+        grade:(columns[0]||"").trim(),
+        subject:(columns[1]||"").trim(),
+        chapter:(columns[2]||"").trim(),
+        topic:(columns[3]||"").trim(),
+        taskName:(columns[4]||"").trim(),
+        type:(columns[5]||"").trim(),
+        link:(columns[6]||"").trim(),
+        sourceIndex:index
+      };
+
+      row.validation=validateBatchRow(row);
+      return row;
+    });
+
+  STATE.batchRows=rows;
+  renderBatchPreview(rows);
+
+  const valid=rows.filter(row=>row.validation.ok).length;
+  button.disabled=valid===0;
+
+  showNotice(
+    "batchNotice",
+    valid===rows.length?"success":"warning",
+    ((valid) + " dari " + (rows.length) + " row siap dikirim.")
+  );
+}
+
+function validateBatchRow(row){
+  for(const key of ["grade","subject","chapter","topic","taskName","type","link"]){
+    if(!row[key])return{ok:false,message:((key) + " kosong")};
+  }
+
+  if(!/^https?:\/\//i.test(row.link)){
+    return{ok:false,message:"Link tidak valid"};
+  }
+
+  return{ok:true};
+}
+
+function renderBatchPreview(rows){
+  document.getElementById("batchPreview").innerHTML=
+    rows.map((row,index)=>("\n      <div class=\"preview-row\">\n        <div class=\"preview-index\">" + (index+1) + "</div>\n        <div>\n          <div class=\"preview-title\">" + (escapeHtml(row.taskName||"(Nama Tugas kosong)")) + "</div>\n          <div class=\"preview-meta\">\n            " + (escapeHtml(row.grade)) + " |\n            " + (escapeHtml(row.subject)) + " |\n            " + (escapeHtml(row.chapter)) + " |\n            " + (escapeHtml(row.topic)) + " |\n            " + (escapeHtml(row.type)) + "\n          </div>\n        </div>\n        <div class=\"preview-status " + (row.validation.ok?"ok":"bad") + "\">\n          " + (row.validation.ok?"VALID":escapeHtml(row.validation.message)) + "\n        </div>\n      </div>\n    ")).join("");
+}
+
+function submitBatchRows(){
+  const uploader=val("batchUploader");
+  const academicYear=val("batchAcademicYear");
+  const semester=val("batchSemester");
+
+  if(!uploader){
+    showNotice("batchNotice","warning","Pilih nama guru dahulu.");
+    return;
+  }
+
+  if(!academicYear){
+    showNotice("batchNotice","warning","Pilih Tahun Ajaran dahulu.");
+    return;
+  }
+
+  if(!semester){
+    showNotice("batchNotice","warning","Pilih Semester dahulu.");
+    return;
+  }
+
+  rememberUploader(uploader);
+
+  const rows=STATE.batchRows
+    .filter(row=>row.validation.ok)
+    .map(({validation,sourceIndex,...rest})=>rest);
+
+  if(!rows.length){
+    showNotice("batchNotice","warning","Tidak ada row valid untuk dikirim.");
+    return;
+  }
+
+  const button=document.getElementById("submitBatch");
+  button.disabled=true;
+
+  google.script.run
+    .withSuccessHandler(result=>{
+      button.disabled=false;
+
+      if(!result.success){
+        showNotice(
+          "batchNotice",
+          "error",
+          result.message||"Batch submission gagal."
+        );
+        return;
+      }
+
+      showNotice(
+        "batchNotice",
+        result.rejected>0?"warning":"success",
+        ((result.submitted) + " resource dikirim, " + (result.rejected) + " ditolak.")
+      );
+
+      if(result.submitted>0){
+        document.getElementById("batchInput").value="";
+        document.getElementById("batchPreview").innerHTML="";
+        STATE.batchRows=[];
+        button.disabled=true;
+      }
+    })
+    .withFailureHandler(err=>{
+      button.disabled=false;
+      showNotice("batchNotice","error",getErrorMessage(err));
+    })
+    .submitBatch({uploader,academicYear,semester,rows,portalAccessToken:STATE.accessToken});
+}
+
+function bindMySubmissions(){
+  document.getElementById("mineUploader")
+    .addEventListener("change",e=>rememberUploader(e.target.value));
+
+  document.getElementById("loadMine")
+    .addEventListener("click",loadMySubmissions);
+}
+
+function loadMySubmissions(){
+  const uploader=val("mineUploader");
+  const container=document.getElementById("mineList");
+
+  if(!uploader){
+    container.innerHTML="Pilih nama guru terlebih dahulu.";
+    return;
+  }
+
+  rememberUploader(uploader);
+
+  container.className="submission-list empty-state";
+  container.innerHTML="Memuat submission...";
+
+  google.script.run
+    .withSuccessHandler(items=>renderSubmissionList("mineList",items,false))
+    .withFailureHandler(err=>{
+      container.className="submission-list empty-state";
+      container.innerHTML=escapeHtml(getErrorMessage(err));
+    })
+    .getMySubmissions(uploader,STATE.accessToken);
+}
+
+function bindAdmin(){
+  document.getElementById("loadPending")
+    .addEventListener("click",loadPendingSubmissions);
+
+  document.getElementById("approveAllPending")
+    .addEventListener("click",approveAllPendingFromUi);
+}
+
+function loadPendingSubmissions(){
+  STATE.adminPin=val("adminPin");
+
+  const container=document.getElementById("pendingList");
+  container.className="submission-list empty-state";
+  container.innerHTML="Memuat pending submission...";
+
+  google.script.run
+    .withSuccessHandler(items=>renderSubmissionList("pendingList",items,true))
+    .withFailureHandler(err=>{
+      container.className="submission-list empty-state";
+      container.innerHTML=escapeHtml(getErrorMessage(err));
+    })
+    .getPendingSubmissions(STATE.adminPin);
+}
+
+function approveSubmissionFromUi(id){
+  if(!confirm(("Approve " + (id) + "?")))return;
+
+  setLoading(true);
+
+  google.script.run
+    .withSuccessHandler(result=>{
+      setLoading(false);
+      if(result && result.revision && result.revision.updated===false){
+        alert("Submission sudah APPROVED dan masuk MASTER.\n\nPeringatan penanda revisi: " + (result.revision.warning||"Belum diperbarui."));
+      }
+      loadPendingSubmissions();
+    })
+    .withFailureHandler(err=>{
+      setLoading(false);
+      alert(getErrorMessage(err));
+    })
+    .approveSubmission(id,STATE.adminPin);
+}
+
+function rejectSubmissionFromUi(id){
+  const note=
+    document.querySelector(("[data-note-for=\"" + (cssEscape(id)) + "\"]"))
+      ?.value.trim()||"";
+
+  if(!confirm(("Reject " + (id) + "?")))return;
+
+  setLoading(true);
+
+  google.script.run
+    .withSuccessHandler(()=>{
+      setLoading(false);
+      loadPendingSubmissions();
+    })
+    .withFailureHandler(err=>{
+      setLoading(false);
+      alert(getErrorMessage(err));
+    })
+    .rejectSubmission(id,note,STATE.adminPin);
+}
+
+function approveAllPendingFromUi(){
+  const pin=val("adminPin");
+
+  if(!pin){
+    alert("Masukkan PIN admin terlebih dahulu.");
+    return;
+  }
+
+  STATE.adminPin=pin;
+
+  if(!confirm(
+    "Approve SEMUA submission pending yang valid?\n\n"+
+    "Duplicate atau resource bermasalah akan dilewati dan tetap PENDING."
+  ))return;
+
+  const button=document.getElementById("approveAllPending");
+  button.disabled=true;
+  setLoading(true);
+
+  google.script.run
+    .withSuccessHandler(result=>{
+      setLoading(false);
+      button.disabled=false;
+
+      let message=
+        ("Approve All selesai.\n\nApproved: " + (result.approved||0) + "\nSkipped: " + (result.skipped||0));
+
+      if(result.skippedItems&&result.skippedItems.length){
+        message+="\n\nSkipped:\n";
+
+        result.skippedItems.slice(0,10).forEach(item=>{
+          message+=("- " + (item.submissionId) + ": " + (item.reason) + "\n");
+        });
+
+        if(result.skippedItems.length>10){
+          message+=("...dan " + (result.skippedItems.length-10) + " lainnya.");
+        }
+      }
+
+      if(result.revisionWarnings && result.revisionWarnings.length){
+        message+="\n\nPERINGATAN REVISION TRACKER (approval tetap berhasil):\n";
+        result.revisionWarnings.slice(0,5).forEach(item=>{
+          message+=("- " + item.submissionId + ": " + item.reason + "\n");
+        });
+        if(result.revisionWarnings.length>5){
+          message+="...dan " + (result.revisionWarnings.length-5) + " peringatan lainnya.";
+        }
+      }
+
+      alert(message);
+      loadPendingSubmissions();
+    })
+    .withFailureHandler(err=>{
+      setLoading(false);
+      button.disabled=false;
+      alert(getErrorMessage(err));
+    })
+    .approveAllPending(pin);
+}
+
+function renderSubmissionList(containerId,items,adminMode){
+  const container=document.getElementById(containerId);
+
+  // Newest submission always first.
+  items=[...(items||[])].sort((a,b)=>
+    String(b.timestamp||"").localeCompare(String(a.timestamp||""))
+  );
+
+  if(!items.length){
+    container.className="submission-list empty-state";
+    container.innerHTML=
+      adminMode?"Tidak ada submission pending.":"Belum ada submission.";
+    return;
+  }
+
+  container.className="submission-list";
+
+  container.innerHTML=items.map(item=>{
+    const status=(item.status||"PENDING").toUpperCase();
+    const sourceLabel=
+      item.source==="FILE_UPLOAD"
+        ?(" | Upload: " + (escapeHtml(item.originalFileName||"file")))
+        :"";
+
+    return ("\n      <article class=\"submission-card\">\n        <div class=\"submission-topline\">\n          <div>\n            <div class=\"submission-id\">\n              " + (escapeHtml(item.submissionId)) + "\n              " + (item.masterId?(" | " + (escapeHtml(item.masterId))):"") + "\n            </div>\n            <div class=\"submission-topic\">\n              " + (escapeHtml(item.taskName||item.topic)) + "\n            </div>\n          </div>\n\n          <span class=\"status-badge " + (getStatusClass(status)) + "\">\n            " + (escapeHtml(status)) + "\n          </span>\n        </div>\n\n        <div class=\"submission-meta\">\n          " + (escapeHtml(item.grade)) + " |\n          " + (escapeHtml(item.subject)) + " |\n          " + (escapeHtml(item.chapter)) + " |\n          " + (escapeHtml(item.topic)) + " |\n          " + (escapeHtml(item.type)) + "\n          <br>\n          " + (escapeHtml(item.uploader||"")) + "\n          " + (item.timestamp?(" | " + (escapeHtml(item.timestamp))):"") + "\n          " + (sourceLabel) + "\n        </div>\n\n        " + (item.reviewNote
+          ?("<div class=\"review-note\">" + (escapeHtml(item.reviewNote)) + "</div>")
+          :""
+        ) + "\n\n        " + (adminMode
+          ?("\n            <div class=\"admin-actions\">\n              <a class=\"btn btn-secondary\" href=\"" + (escapeAttribute(item.link)) + "\" target=\"_blank\" rel=\"noopener noreferrer\">Open File</a>\n              <input class=\"admin-note\" data-note-for=\"" + (escapeAttribute(item.submissionId)) + "\" placeholder=\"Catatan jika ditolak\">\n              <button class=\"btn btn-primary\" onclick='approveSubmissionFromUi(" + (JSON.stringify(item.submissionId)) + ")'>Approve</button>\n              <button class=\"btn btn-danger\" onclick='rejectSubmissionFromUi(" + (JSON.stringify(item.submissionId)) + ")'>Reject</button>\n            </div>\n          ")
+          :("\n            <div class=\"admin-actions\">\n              <a class=\"btn btn-secondary\" href=\"" + (escapeAttribute(item.link)) + "\" target=\"_blank\" rel=\"noopener noreferrer\">Open File</a>\n            </div>\n          ")
+        ) + "\n      </article>\n    ");
+  }).join("");
+}
+
+function getStatusClass(status){
+  return status==="APPROVED"
+    ?"status-approved"
+    :status==="REJECTED"
+      ?"status-rejected"
+      :"status-pending";
+}
+
+function populateSelect(id,values,placeholder){
+  const select=document.getElementById(id);
+  const current=select.value;
+  const unique=[];
+
+  (values||[]).forEach(value=>
+    pushUniqueCaseInsensitive(unique,value)
+  );
+
+  select.innerHTML="";
+
+  const empty=document.createElement("option");
+  empty.value="";
+  empty.textContent=placeholder||"Pilih";
+  select.appendChild(empty);
+
+  naturalSort(unique).forEach(value=>{
+    const option=document.createElement("option");
+    option.value=value;
+    option.textContent=value;
+    select.appendChild(option);
+  });
+
+  if(
+    current&&
+    unique.some(value=>
+      normalizeComparable(value)===normalizeComparable(current)
+    )
+  ){
+    select.value=current;
+  }
+}
+
+function showNotice(id,type,message){
+  document.getElementById(id).innerHTML=
+    ("<div class=\"notice " + (type) + "\">" + (escapeHtml(message)) + "</div>");
+}
+
+function setLoading(visible){
+  document.getElementById("loadingOverlay")
+    .classList.toggle("visible",visible);
+}
+
+function parseTargetClasses(grade){
+  return String(grade||"")
+    .trim()
+    .split(/\s+(?:-|\u2013|\u2014)\s+/)
+    .map(value=>value.trim())
+    .filter(Boolean);
+}
+
+function normalizeComparable(value){
+  return String(value||"")
+    .trim()
+    .replace(/\s+/g," ")
+    .toLowerCase();
+}
+
+function pushUniqueCaseInsensitive(array,value){
+  const cleaned=String(value||"").trim();
+  if(!cleaned)return;
+
+  if(
+    !array.some(existing=>
+      normalizeComparable(existing)===normalizeComparable(cleaned)
+    )
+  ){
+    array.push(cleaned);
+  }
+}
+
+function naturalSort(values){
+  return [...(values||[])].sort((a,b)=>
+    String(a).localeCompare(
+      String(b),
+      undefined,
+      {numeric:true,sensitivity:"base"}
+    )
+  );
+}
+
+function formatBytes(bytes){
+  const value=Number(bytes)||0;
+
+  if(value<1024)return ((value) + " B");
+  if(value<1024*1024)return (((value/1024).toFixed(1)) + " KB");
+  return (((value/(1024*1024)).toFixed(1)) + " MB");
+}
+
+function val(id){
+  return document.getElementById(id).value;
+}
+
+function getErrorMessage(err){
+  const message=err?.message||err?.toString?.()||"Unknown error.";
+  if(String(message).includes("Sesi akses portal")){
+    STATE.accessToken="";
+    try{sessionStorage.removeItem(STORAGE_KEYS.portalSession);}catch(ignore){}
+    window.setTimeout(function(){showPortalAccessGate("Sesi berakhir. Masukkan PIN kembali.");},0);
+  }
+  return message;
+}
+
+function escapeHtml(value){
+  return String(value??"")
+    .replace(/&/g,"&amp;")
+    .replace(/</g,"&lt;")
+    .replace(/>/g,"&gt;")
+    .replace(/"/g,"&quot;")
+    .replace(/'/g,"&#039;");
+}
+
+function escapeAttribute(value){
+  return escapeHtml(value);
+}
+
+function cssEscape(value){
+  return window.CSS&&typeof window.CSS.escape==="function"
+    ?window.CSS.escape(value)
+    :String(value).replace(/["\\]/g,"\\$&");
+}
+</script>

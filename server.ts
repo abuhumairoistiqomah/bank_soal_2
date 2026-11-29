@@ -1,7 +1,14 @@
 import express from "express";
+import { buildResourceMetadata } from "./src/utils/resourceMetadata";
+import { gasRevisionUrl, parseDataRevisionStatus } from "./src/utils/dataRevision";
 import path from "path";
 import dotenv from "dotenv";
 import { defaultWorksheets } from "./src/data/defaultWorksheets";
+import {
+  filterResourcesByContext,
+  parseContextualFilters,
+  responseContext,
+} from "./src/utils/contextualApi";
 
 dotenv.config();
 
@@ -18,13 +25,58 @@ app.get("/api/health", (req, res) => {
 
 // Fetch Worksheets API Proxy
 app.get("/api/worksheets", async (req, res) => {
+  // Same optional, backwards-compatible query contract as Vercel.
+  const view = new URL(req.originalUrl, "http://localhost").searchParams.get("view");
+  if (view && view !== "metadata" && view !== "revision") {
+    return res.status(400).json({ success: false, error: "Invalid view. Use metadata, revision, or omit view.", data: [] });
+  }
+  const context = parseContextualFilters(new URL(req.originalUrl, "http://localhost").searchParams);
+  if (context.ok === false) {
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(400).json({ success: false, error: context.error, data: [] });
+  }
+
   const gasUrl = (req.query.url as string) || process.env.APPS_SCRIPT_URL || "https://script.google.com/macros/s/AKfycbw8GU3fdLoPqT2e1cFDeesfK5MuSvht3IJrcvPf_P8CU8y8vzyIJ4L1t8y9vMnWaiRn/exec";
 
+  if (view === "revision") {
+    res.setHeader("Cache-Control", "no-store");
+    if (context.active) {
+      return res.status(400).json({ success: false, error: "Revision view does not accept class/year/semester filters." });
+    }
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 15_000);
+      let response: Response;
+      try {
+        response = await fetch(gasRevisionUrl(gasUrl), { method: "GET", signal: controller.signal });
+      } finally {
+        clearTimeout(timeoutId);
+      }
+      if (!response.ok) throw new Error(`Revision upstream returned HTTP ${response.status}`);
+      const raw: unknown = await response.json();
+      return res.json({ success: true, source: "gas", revision: parseDataRevisionStatus(raw) });
+    } catch (error: unknown) {
+      return res.json({ success: false, source: "upstream-error",
+        error: error instanceof Error ? error.message : "Revision upstream unavailable",
+        revision: parseDataRevisionStatus(null) });
+    }
+  }
+
   if (!gasUrl) {
+    if (view === "metadata") {
+      return res.json({ success: true, source: "local", metadata: buildResourceMetadata(defaultWorksheets) });
+    }
     return res.json({
       success: true,
       source: "local",
-      data: defaultWorksheets
+      data: context.active ? filterResourcesByContext(defaultWorksheets, context.filters) : defaultWorksheets,
+      ...(context.active ? {
+        context: responseContext(
+          context.filters,
+          filterResourcesByContext(defaultWorksheets, context.filters).length,
+          defaultWorksheets.length,
+        ),
+      } : {}),
     });
   }
 
@@ -204,18 +256,42 @@ app.get("/api/worksheets", async (req, res) => {
       }
     }).filter((item: any) => item !== null && (item.id || item.link));
 
+    if (view === "metadata") {
+      res.setHeader("Cache-Control", "no-store");
+      return res.json({ success: true, source: "gas", metadata: buildResourceMetadata(standardizedData) });
+    }
+
+    const scopedData = context.active
+      ? filterResourcesByContext(standardizedData, context.filters)
+      : standardizedData;
+
+    res.setHeader("Cache-Control", "no-store");
     return res.json({
       success: true,
       source: "gas",
-      data: standardizedData
+      data: scopedData,
+      ...(context.active ? {
+        context: responseContext(context.filters, scopedData.length, standardizedData.length),
+      } : {}),
     });
   } catch (error: any) {
     console.warn("Error fetching worksheets from Apps Script (expected fallback to local database):", error.message);
+    if (view === "metadata") {
+      res.setHeader("Cache-Control", "no-store");
+      return res.json({ success: false, source: "upstream-error", error: error.message || "Failed to fetch GAS metadata." });
+    }
+    const scopedFallback = context.active
+      ? filterResourcesByContext(defaultWorksheets, context.filters)
+      : defaultWorksheets;
+    res.setHeader("Cache-Control", "no-store");
     return res.json({
       success: false,
       error: error.message || "Failed to fetch from GAS. Please ensure deployment is active and permissions are set to 'Anyone'.",
       source: "fallback",
-      data: defaultWorksheets
+      data: scopedFallback,
+      ...(context.active ? {
+        context: responseContext(context.filters, scopedFallback.length, defaultWorksheets.length),
+      } : {}),
     });
   }
 });

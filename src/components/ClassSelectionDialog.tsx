@@ -9,6 +9,8 @@ import {
   GraduationCap,
   ShieldCheck,
   Users,
+  Compass,
+  ArrowUpRight,
 } from "lucide-react";
 import {
   PROGRAM_GROUPS,
@@ -16,6 +18,7 @@ import {
 import {
   getGuidedDefaultClass,
 } from "../utils/classSelection";
+import { buildFreeSearchUrl } from "../utils/freeSearch";
 
 interface ClassSelectionDialogProps {
   open: boolean;
@@ -78,7 +81,7 @@ export default function ClassSelectionDialog({
         aria-modal="true"
         aria-labelledby="class-selection-dialog-title"
         aria-describedby="class-selection-dialog-description"
-        className="w-full max-w-xl overflow-hidden rounded-3xl border border-white/30 bg-white shadow-2xl"
+        className="max-h-[calc(100dvh-2rem)] w-full max-w-xl overflow-y-auto overscroll-contain rounded-3xl border border-white/30 bg-white shadow-2xl"
       >
         <div className="bg-gradient-to-br from-blue-700 via-blue-600 to-indigo-700 px-5 py-6 text-white sm:px-7 sm:py-7">
           <div className="flex items-start gap-4">
@@ -229,6 +232,34 @@ export default function ClassSelectionDialog({
             Gunakan {pendingClass || "Kelas Ini"}
             <ArrowRight className="h-4 w-4" />
           </button>
+
+          {/* Optional discovery route: choosing a class is required for daily
+              learning, but never required for browsing the whole library. */}
+          <div className="rounded-2xl border border-violet-200 bg-violet-50 p-3.5 sm:p-4">
+            <div className="flex items-start gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-100 text-violet-700">
+                <Compass className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-black text-violet-950">Hanya ingin melihat-lihat materi?</p>
+                <p className="mt-1 text-[11px] font-medium leading-relaxed text-violet-800">
+                  Jelajahi semua kelas, mapel, dan tahun ajaran tanpa memilih kelas anak terlebih dahulu.
+                </p>
+                <a
+                  id="btn-open-free-search-first-visit"
+                  href={buildFreeSearchUrl(typeof window !== "undefined" ? window.location.pathname : "/")}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-3 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-violet-800 px-4 py-2.5 text-xs font-black text-white transition-colors hover:bg-violet-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-700 focus-visible:ring-offset-2 sm:w-auto"
+                  aria-label="Buka Pencarian Bebas di tab baru tanpa memilih kelas"
+                >
+                  Buka Pencarian Bebas
+                  <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                </a>
+                <p className="mt-1.5 text-[10px] font-semibold text-violet-700">Tab baru · tidak menyimpan pilihan kelas</p>
+              </div>
+            </div>
+          </div>
 
           <div className="flex items-start gap-2 rounded-xl bg-slate-50 px-3.5 py-3 text-[11px] font-medium leading-relaxed text-slate-500">
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />

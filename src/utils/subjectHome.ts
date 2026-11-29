@@ -45,6 +45,7 @@ export function getSubjectHomeData(
   selectedClass: string,
   date: Date = new Date(),
   catalog: Readonly<Record<string, readonly string[]>> = SUBJECT_CATALOG_BY_CLASS,
+  observedAllTimeSubjects?: readonly string[],
 ): SubjectHomeData {
   const className = String(selectedClass ?? "").trim();
   const smartContext = getSmartLearningContext(date);
@@ -76,6 +77,7 @@ export function getSubjectHomeData(
   };
 
   historic.list.forEach(({ name }) => add(name, 0, false));
+  observedAllTimeSubjects?.forEach((name) => add(name, 0, false));
   getConfiguredSubjects(className, catalog).forEach((name) => add(name, 0, false));
   current.list.forEach(({ name, count }) => add(name, count, true));
 

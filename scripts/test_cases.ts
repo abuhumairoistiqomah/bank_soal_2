@@ -47,6 +47,29 @@ import {
 import {
   getSubjectHomeData,
 } from "../src/utils/subjectHome";
+import {
+  returnToSubjectHomeFilters,
+} from "../src/utils/parentNavigation";
+import {
+  buildHistoricalUrl,
+  filterHistoricalResources,
+  getHistoricalAcademicYears,
+  getHistoricalSubjectNames,
+  isHistoricalMode,
+  parseHistoricalFilters,
+  previousAcademicYear,
+  serializeHistoricalFilters,
+  type HistoricalFilters,
+} from "../src/utils/historicalExplorer";
+
+import {
+  buildFreeSearchUrl,
+  filterFreeSearchResources,
+  isFreeSearchMode,
+  parseFreeSearchFilters,
+  serializeFreeSearchFilters,
+  type FreeSearchFilters,
+} from "../src/utils/freeSearch";
 
 let passed = 0;
 let failed = 0;
@@ -830,6 +853,180 @@ assert(filterAndSearchWorksheets(v351Rows, {
     selectedChapter: "All", selectedTopic: "All", selectedType: "All", searchQuery: "semester umum"
   }).length === 0,
   "V3.5.1 — search never indexes invalid Semester 3 as 'semester umum'");
+
+// ============================================================
+// V3.5.2 — HISTORICAL LEARNING JOURNEY
+// ============================================================
+console.log("\n--- V3.5.2: HISTORICAL LEARNING JOURNEY ---");
+
+const historicalCurrentYear = "2026-2027";
+const historicalRows: Worksheet[] = [
+  {id: "Q-000100", grade: "2 Inter", subject: "MATH", chapter: "Numbers", topic: "Addition", taskName:"Review Addition", type:"PDF", link:"#100", uploader:"Sony", academicYear:"2025-2026", semester:"1"},
+  {id: "Q-000180", grade: "2 Inter", subject: "MATH", chapter: "Numbers", topic: "Subtraction", taskName:"Review Subtraction", type:"PDF", link:"#180", uploader:"Sony", academicYear:"2025-2026", semester:""},
+  {id: "Q-000190", grade: "2 Inter", subject: "MATH", chapter: "Numbers", topic: "Multiplication", type:"PDF", link:"#190", academicYear:"2025-2026", semester:"2"},
+  {id: "Q-000200", grade: "2 Inter", subject: "SCIENCE", chapter: "Animals", topic: "Cats", type:"PDF", link:"#200", academicYear:"2025-2026", semester:"1"},
+  {id: "Q-000300", grade: "2 Inter", subject: "MATH", chapter: "Fractions", topic: "Current", type:"PDF", link:"#300", academicYear:"2026-2027", semester:"1"},
+  {id: "Q-000400", grade: "3 Inter", subject: "MATH", chapter: "Numbers", topic: "Other class", type:"PDF", link:"#400", academicYear:"2025-2026", semester:"1"},
+  {id: "Q-000500", grade: "2 Inter - 2 MQ", subject: "ARABIC", chapter: "Letters", topic: "Alif", type:"PDF", link:"#500", academicYear:"2025-2026", semester:"1"},
+  {id: "Q-000520", grade: "2 Inter", subject: "MATH", chapter: "Numbers", topic: "Legacy", type:"PDF", link:"#520", academicYear:"2024-2025", semester:"1"},
+  {id: "Q-000600", grade: "2 Inter", subject: "MATH", chapter: "Numbers", topic: "Broken", type:"PDF", link:"#600", academicYear:"2025-2026", semester:"3"},
+];
+const historyUrl = buildHistoricalUrl("/", "2 Inter", "MATH", historicalCurrentYear);
+const parsedHistory = parseHistoricalFilters(historyUrl.split("?")[1], historicalCurrentYear);
+const historicalFilter: HistoricalFilters = {
+  ...parsedHistory,
+  selectedClass: "2 Inter",
+  subject: "MATH",
+};
+
+assert(previousAcademicYear(historicalCurrentYear) === "2025-2026",
+  "V3.5.2 — historical default selects previous school year");
+assert(isHistoricalMode("?mode=history&class=2%20Inter") && !isHistoricalMode("?class=2%20Inter"),
+  "V3.5.2 — history mode is explicit and does not hijack normal family route");
+assert(historyUrl.includes("mode=history") && historyUrl.includes("class=2+Inter") && historyUrl.includes("subject=MATH") && historyUrl.includes("semester=All"),
+  "V3.5.2 — offer link carries class/subject/previous year/all semesters");
+assert(parsedHistory.selectedClass === "2 Inter" && parsedHistory.subject === "MATH" && parsedHistory.academicYear === "2025-2026" && parsedHistory.semester === "All",
+  "V3.5.2 — new tab restores complete context from URL", JSON.stringify(parsedHistory));
+assert(parseHistoricalFilters("?mode=history&year=2026-2027&class=2+Inter", historicalCurrentYear).academicYear === "2025-2026",
+  "V3.5.2 — historical page refuses current school year");
+assert(parseHistoricalFilters("?mode=history&year=2027-2028", historicalCurrentYear).academicYear === "2025-2026",
+  "V3.5.2 — historical page refuses future school year");
+assert(parseHistoricalFilters("?mode=history&semester=3", historicalCurrentYear).semester === "All",
+  "V3.5.2 — invalid semester query is sanitized");
+assert(getHistoricalAcademicYears(historicalRows, historicalCurrentYear).join("|") === "2025-2026|2024-2025",
+  "V3.5.2 — year dropdown is dynamic, descending, and excludes current year");
+assert(getHistoricalSubjectNames(historicalRows, "2 MQ", historicalCurrentYear).includes("ARABIC"),
+  "V3.5.2 — shared grade is visible in historical subject options");
+assert(filterHistoricalResources(historicalRows, historicalFilter, historicalCurrentYear).map(x=>x.id).join("|") === "Q-000190|Q-000180|Q-000100",
+  "V3.5.2 — results show only previous-year class + subject, newest first, invalid semester omitted",
+  JSON.stringify(filterHistoricalResources(historicalRows, historicalFilter, historicalCurrentYear).map(x=>x.id)));
+assert(filterHistoricalResources(historicalRows, {...historicalFilter, semester: "1"}, historicalCurrentYear).map(x=>x.id).join("|") === "Q-000180|Q-000100",
+  "V3.5.2 — Semester 1 includes blank/general but excludes Semester 2");
+assert(filterHistoricalResources(historicalRows, {...historicalFilter, semester: "2"}, historicalCurrentYear).map(x=>x.id).join("|") === "Q-000190|Q-000180",
+  "V3.5.2 — Semester 2 includes blank/general but excludes Semester 1");
+assert(filterHistoricalResources(historicalRows, {...historicalFilter, query: "review; Sony"}, historicalCurrentYear).length === 2,
+  "V3.5.2 — semicolon AND search/uploader works in historical tab");
+assert(filterHistoricalResources(historicalRows, {...historicalFilter, academicYear: "2024-2025"}, historicalCurrentYear).length === 1,
+  "V3.5.2 — older historical year selection is supported");
+assert(filterHistoricalResources(historicalRows, {...historicalFilter, selectedClass: "2 MQ", subject: "ARABIC"}, historicalCurrentYear).length === 1,
+  "V3.5.2 — shared-grade resource included for alternate class");
+assert(filterHistoricalResources(historicalRows, {...historicalFilter, academicYear: "2026-2027"}, historicalCurrentYear).length === 0,
+  "V3.5.2 — no accidental current-year resource leakage");
+assert(serializeHistoricalFilters("/", {...historicalFilter, semester: "2", query: "review; Sony", sort: "title"}).includes("semester=2"),
+  "V3.5.2 — changing historical filters maintains shareable query URL");
+
+// ============================================================
+// V3.5.3 — RETURN TO SUBJECT HOME
+// ============================================================
+console.log("\n--- V3.5.3: BOTTOM SUBJECT NAVIGATION ---");
+
+const v353Before = {
+  academicYear: "2026-2027",
+  class: "5 Inter",
+  subject: "MATH",
+  chapter: "Numbers",
+  topic: "Addition",
+  type: "PDF",
+};
+const v353Returned = returnToSubjectHomeFilters(v353Before);
+assert(
+  v353Returned.class === "5 Inter" &&
+    v353Returned.academicYear === "2026-2027",
+  "V3.5.3 — back shortcut preserves active class and Academic Year",
+  JSON.stringify(v353Returned),
+);
+assert(
+  v353Returned.subject === "All" &&
+    v353Returned.chapter === "All" &&
+    v353Returned.topic === "All" &&
+    v353Returned.type === "All",
+  "V3.5.3 — back shortcut clears subject and subordinate filters",
+  JSON.stringify(v353Returned),
+);
+assert(
+  v353Before.subject === "MATH" && v353Before.chapter === "Numbers",
+  "V3.5.3 — navigation does not mutate existing filter state",
+);
+assert(
+  returnToSubjectHomeFilters(v353Returned).class === "5 Inter" &&
+    returnToSubjectHomeFilters(v353Returned).subject === "All",
+  "V3.5.3 — repeated return actions are safe and idempotent",
+);
+assert(
+  filterAndSearchWorksheets(historicalRows, {
+    selectedAcademicYear: "2026-2027",
+    selectedSemester: "1",
+    selectedClass: v353Returned.class,
+    selectedSubject: v353Returned.subject,
+    selectedChapter: v353Returned.chapter,
+    selectedTopic: v353Returned.topic,
+    selectedType: v353Returned.type,
+    searchQuery: "",
+  }).length === 0,
+  "V3.5.3 — return preserves class boundaries (no cross-class resources)",
+);
+
+
+// ============================================================
+// V3.5.4 — FREE SEARCH / DISTINCT NEW-TAB JOURNEY
+// ============================================================
+console.log("\n--- V3.5.4: PENCARIAN BEBAS ---");
+
+const freeRows: Worksheet[] = [
+  { id: "Q-000100", grade: "2 Inter", subject: "MATH", chapter: "Numbers", topic: "Addition", taskName: "Review Addition", type: "PDF", uploader: "Sony", link: "#100", academicYear: "2025-2026", semester: "1" },
+  { id: "Q-000180", grade: "2 Inter", subject: "MATH", chapter: "Numbers", topic: "Subtraction", taskName: "Review Subtraction", type: "PDF", uploader: "Sony", link: "#180", academicYear: "2025-2026", semester: "" },
+  { id: "Q-000190", grade: "2 Inter", subject: "MATH", chapter: "Numbers", topic: "Multiplication", taskName: "Times", type: "PDF", uploader: "Salsa", link: "#190", academicYear: "2025-2026", semester: "2" },
+  { id: "Q-000300", grade: "2 Inter", subject: "SCIENCE", chapter: "Matter", topic: "Solid", taskName: "Matter", type: "PDF", link: "#300", academicYear: "2026-2027", semester: "1" },
+  { id: "Q-000400", grade: "3 Inter", subject: "MATH", chapter: "Numbers", topic: "Counting", type: "PDF", link: "#400", academicYear: "2026-2027", semester: "2" },
+  { id: "Q-000500", grade: "2 Inter - 2 MQ", subject: "ARABIC", chapter: "Letters", topic: "Alif", type: "PDF", link: "#500", academicYear: "2025-2026", semester: "1" },
+  { id: "Q-000600", grade: "2 Inter", subject: "MATH", chapter: "Numbers", topic: "Broken", type: "PDF", link: "#600", academicYear: "2025-2026", semester: "3" },
+];
+const freeUrl = buildFreeSearchUrl("/neo-ilma");
+const initialFree = parseFreeSearchFilters("?mode=free");
+
+assert(isFreeSearchMode("?mode=free") && !isHistoricalMode("?mode=free"),
+  "V3.5.4 — free route is explicit and distinct from historical route");
+assert(!isFreeSearchMode("?mode=history") && !isFreeSearchMode("?class=2+Inter"),
+  "V3.5.4 — free route cannot accidentally hijack history or daily routes");
+assert(freeUrl === "/neo-ilma?mode=free" && !freeUrl.includes("class="),
+  "V3.5.4 — new tab URL does not carry family's active class");
+assert(initialFree.selectedClass === "All" && initialFree.subject === "All" &&
+  initialFree.academicYear === "All" && initialFree.semester === "All" &&
+  initialFree.sort === "newest",
+  "V3.5.4 — explorer starts unrestricted, newest-first");
+assert(filterFreeSearchResources(freeRows, initialFree).map((x) => x.id).join("|") ===
+  "Q-000500|Q-000400|Q-000300|Q-000190|Q-000180|Q-000100",
+  "V3.5.4 — global search includes all valid-year/class/subject/semester materials and excludes invalid semester");
+assert(filterFreeSearchResources(freeRows, {...initialFree, selectedClass: "2 MQ"}).map((x) => x.id).join("|") === "Q-000500",
+  "V3.5.4 — shared grade resolves to the alternate class");
+assert(filterFreeSearchResources(freeRows, {...initialFree, academicYear: "2025-2026"}).length === 4,
+  "V3.5.4 — academic year selector scopes the entire bank");
+assert(filterFreeSearchResources(freeRows, {...initialFree, semester: "1", subject: "MATH"}).map((x) => x.id).join("|") === "Q-000180|Q-000100",
+  "V3.5.4 — Semester 1 also includes general materials");
+assert(filterFreeSearchResources(freeRows, {...initialFree, semester: "2", subject: "MATH"}).map((x) => x.id).join("|") === "Q-000400|Q-000190|Q-000180",
+  "V3.5.4 — Semester 2 includes general but excludes semester 1");
+assert(filterFreeSearchResources(freeRows, {...initialFree, query: "review; sony"}).length === 2,
+  "V3.5.4 — multi-keyword AND search matches title and uploader");
+assert(filterFreeSearchResources(freeRows, {...initialFree, subject: "SCIENCE", selectedClass: "2 Inter"}).map((x) => x.id).join("|") === "Q-000300",
+  "V3.5.4 — class and subject filters can be combined");
+assert(filterFreeSearchResources(freeRows, {...initialFree, sort: "oldest"})[0].id === "Q-000100",
+  "V3.5.4 — manual sort oldest-first works in global explorer");
+assert(filterFreeSearchResources(freeRows, {...initialFree, subject: "ARABIC", chapter: "Letters", topic: "Alif", type: "PDF"}).length === 1,
+  "V3.5.4 — advanced chapter/topic/type filters work");
+const fullFreeFilters: FreeSearchFilters = {
+  ...initialFree, selectedClass: "2 Inter", academicYear: "2025-2026",
+  subject: "MATH", semester: "2", chapter: "Numbers", topic: "Subtraction",
+  type: "PDF", query: "review; sony", sort: "title",
+};
+const serializedFree = serializeFreeSearchFilters("/", fullFreeFilters);
+const reparsedFree = parseFreeSearchFilters(serializedFree);
+assert(JSON.stringify(reparsedFree) === JSON.stringify(fullFreeFilters),
+  "V3.5.4 — explorer filters roundtrip via shareable URL without family prefs");
+assert(parseFreeSearchFilters("?mode=free&semester=3&class=Fake&sort=random").semester === "All" &&
+  parseFreeSearchFilters("?mode=free&semester=3&class=Fake&sort=random").selectedClass === "All",
+  "V3.5.4 — invalid semester, class, and sort URL params are sanitized");
+assert(filterFreeSearchResources(freeRows, initialFree).length === 6 && freeRows.length === 7,
+  "V3.5.4 — filtering does not modify source resource array");
 
 console.log("\n==================================================");
 console.log(`TEST SUMMARY: ${passed} passed, ${failed} failed.`);

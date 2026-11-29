@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>NEO ILMA - Resource Submission</title>
+  <?!= include("Styles"); ?>
+</head>
+<body>
+  <!-- PIN is checked on the server. No PIN value is embedded in this HTML. -->
+  <section id="portalAccessGate" class="portal-access-gate" aria-label="Akses Submission Portal">
+    <div class="portal-access-card">
+      <div class="portal-access-icon" aria-hidden="true">&#128274;</div>
+      <div class="portal-access-kicker">NEO ILMA · AKSES GURU</div>
+      <h1>Masuk ke Submission Portal</h1>
+      <p>Masukkan PIN akses dari admin sekolah untuk mengunggah worksheet dan bahan ajar.</p>
+      <form id="portalAccessForm" autocomplete="off">
+        <label for="portalAccessPin">PIN Akses Portal</label>
+        <input id="portalAccessPin" type="password" inputmode="numeric" pattern="[0-9]{6}"
+          minlength="6" maxlength="6" autocomplete="off" placeholder="6 digit PIN" required>
+        <button class="btn btn-primary" type="submit" id="portalAccessSubmit">Buka Portal</button>
+        <div id="portalAccessError" class="portal-access-error" role="alert" aria-live="polite"></div>
+      </form>
+      <div class="portal-access-note">PIN portal berbeda dari PIN Admin Review. Akses berlaku sementara di tab ini.</div>
+    </div>
+  </section>
+  <div class="app-shell hidden" id="portalApp">
+    <header class="topbar">
+      <div class="brand-wrap">
+        <div class="brand-mark">
+          <img
+            src="https://raw.githubusercontent.com/abuhumairoistiqomah/neojadwal/13f1ed219dbb94a45cd51eedec99a80beaa2d5de/assets/image-removebg-preview%20(7).png"
+            alt="NEO ILMA Logo"
+            class="brand-logo"
+          >
+        </div>
+        <div>
+          <div class="brand-name">NEO ILMA</div>
+          <div class="brand-subtitle">Resource Submission Portal</div>
+        </div>
+      </div>
+      <div class="connection-pill"><span class="status-dot"></span>Google Sheets</div>
+    </header>
+
+    <main class="main-content">
+      <section class="hero">
+        <p class="eyebrow">Teacher Resource Portal</p>
+
+        <h1>
+          PORTAL INPUT & UPLOAD WORKSHEETS DAN LEARNING MATERIALS
+        </h1>
+
+        <p class="hero-copy">
+          Upload file atau kirim link worksheets dan learning materials langsung
+          ke Database Neo-Ilma
+        </p>
+      </section>
+
+      <section class="portal-card">
+        <div class="tabs">
+          <button class="tab-btn active" data-tab="quick">Quick Add</button>
+          <button class="tab-btn" data-tab="batch">Batch Add</button>
+          <button class="tab-btn" data-tab="mine">My Submissions</button>
+          <button class="tab-btn admin-tab hidden" data-tab="admin" id="adminTabButton">Admin Review</button>
+        </div>
+
+        <section class="tab-panel active" id="tab-quick">
+          <div class="section-head">
+            <div><p class="section-kicker">Smart Add</p><h2>Upload satu atau banyak resource</h2></div>
+            <span class="soft-badge">Staging</span>
+          </div>
+
+          <form id="quickForm" class="form-grid" enctype="multipart/form-data">
+            <input type="hidden" name="portalAccessToken" id="portalAccessToken" value="">
+            <label class="field field-span-2">
+              <span>Guru / Uploader</span>
+              <select id="uploader" name="uploader" required>
+                <option value="">Memuat daftar guru...</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Tahun Ajaran</span>
+              <select id="academicYear" name="academicYear" required>
+                <option value="">Memuat tahun ajaran...</option>
+              </select>
+              <small class="field-help">Pilih periode saat materi digunakan, bukan tanggal file diunggah.</small>
+            </label>
+
+            <label class="field">
+              <span>Semester</span>
+              <select id="semester" name="semester" required>
+                <option value="">Pilih semester</option>
+              </select>
+              <small class="field-help">Default mengikuti kalender sekolah dan tetap dapat diganti.</small>
+            </label>
+
+            <label class="field">
+              <span>Kelas</span>
+              <select id="grade" name="grade" required>
+                <option value="">Pilih kelas</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Mata Pelajaran</span>
+              <select id="subject" name="subject" required disabled>
+                <option value="">Pilih kelas dahulu</option>
+              </select>
+            </label>
+
+            <label class="field field-span-2">
+              <span>Bab</span>
+              <input id="chapter" name="chapter" list="chapterOptions" placeholder="Pilih atau tulis bab" autocomplete="off" required>
+              <datalist id="chapterOptions"></datalist>
+            </label>
+
+            <label class="field field-span-2">
+              <span>Topik / Sub-Bab</span>
+              <input id="topic" name="topic" placeholder="Contoh: Persiapan STS" autocomplete="off" required>
+            </label>
+
+            <label class="field field-span-2">
+              <span>Nama Tugas</span>
+              <input id="taskName" name="taskName" placeholder="Contoh: Paket Persiapan STS" autocomplete="off" required>
+            </label>
+
+            <label class="field">
+              <span>Jenis File</span>
+              <select id="type" name="type" required>
+                <option value="">Pilih jenis file</option>
+              </select>
+            </label>
+
+            <label class="field" id="linkField">
+              <span>Link</span>
+              <input id="link" name="link" type="url" placeholder="https://..." autocomplete="off" required>
+              <small class="field-help">Untuk Quizizz, Wayground, Google Form, Canva, YouTube, dan resource berbasis link.</small>
+            </label>
+
+            <label class="field hidden" id="fileField">
+              <span>Upload File</span>
+              <input id="resourceFile" name="resourceFile" type="file" multiple disabled>
+              <small class="field-help" id="fileHelp">Pilih satu atau beberapa file. Link Drive akan dibuat otomatis.</small>
+            </label>
+
+            <div class="file-selection field-span-2 hidden" id="fileSelection">
+              <div class="file-selection-head">
+                <div>
+                  <strong id="fileSelectionCount">0 file dipilih</strong>
+                  <span id="fileSelectionSize">0 B</span>
+                </div>
+                <span class="file-selection-limit" id="fileSelectionLimit"></span>
+              </div>
+
+              <div class="selected-file-list" id="selectedFileList"></div>
+
+              <div class="multi-progress hidden" id="multiProgress">
+                <div class="multi-progress-track">
+                  <div class="multi-progress-bar" id="multiProgressBar"></div>
+                </div>
+                <div class="multi-progress-text" id="multiProgressText">0 / 0</div>
+              </div>
+            </div>
+
+            <div class="upload-live-status field-span-2 hidden" id="uploadLiveStatus" aria-live="polite">
+              <div class="upload-live-head">
+                <div class="upload-live-label">
+                  <span class="upload-mini-spinner" id="uploadLiveSpinner"></span>
+                  <span class="upload-check hidden" id="uploadLiveCheck">✓</span>
+                  <strong id="uploadLiveTitle">Mengunggah file...</strong>
+                </div>
+                <strong class="upload-live-percent" id="uploadLivePercent"></strong>
+              </div>
+
+              <div class="upload-live-detail" id="uploadLiveDetail">
+                Mohon jangan tutup halaman selama proses upload.
+              </div>
+
+              <div class="upload-live-track">
+                <div class="upload-live-bar indeterminate" id="uploadLiveBar"></div>
+              </div>
+            </div>
+
+            <div class="route-status field-span-2 neutral" id="routeStatus">
+              Pilih Jenis File. Portal akan menentukan apakah resource memakai upload file atau link.
+            </div>
+
+            <div class="form-actions field-span-2">
+              <button class="btn btn-secondary" type="button" id="submitSimilar">Submit & Add Similar</button>
+              <button class="btn btn-primary" type="submit" id="submitQuick">Submit Resource</button>
+            </div>
+          </form>
+          <div class="notice-area" id="quickNotice"></div>
+
+          <div class="approval-contact hidden" id="approvalContact">
+            <div class="approval-contact-copy">
+              <strong>Menunggu approval admin</strong>
+              <span>File sudah masuk staging. Hubungi admin agar resource dapat segera masuk ke NEO ILMA.</span>
+            </div>
+
+            <a
+              class="whatsapp-approval-btn"
+              id="whatsappApprovalLink"
+              href="#"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Hubungi Admin
+            </a>
+          </div>
+        </section>
+
+        <section class="tab-panel" id="tab-batch">
+          <div class="section-head"><div><p class="section-kicker">Batch Add</p><h2>Paste beberapa resource sekaligus</h2></div></div>
+          <div class="form-grid batch-period-grid">
+            <label class="field field-span-2"><span>Guru / Uploader</span><select id="batchUploader"><option value="">Pilih guru</option></select></label>
+            <label class="field">
+              <span>Tahun Ajaran</span>
+              <select id="batchAcademicYear" required><option value="">Memuat tahun ajaran...</option></select>
+            </label>
+            <label class="field">
+              <span>Semester</span>
+              <select id="batchSemester" required><option value="">Pilih semester</option></select>
+            </label>
+          </div>
+          <div class="batch-guide">Periode di atas berlaku untuk seluruh batch. Urutan TSV tetap: <strong>Kelas → Mapel → Bab → Topik → Nama Tugas → Jenis File → Link</strong></div>
+          <textarea id="batchInput" class="batch-textarea" placeholder="5 MQ	MATH	01 - Bilangan Cacah	Persiapan STS	Paket Persiapan STS	Worksheets PDF	https://..."></textarea>
+          <div class="batch-actions">
+            <button class="btn btn-secondary" id="previewBatch">Preview</button>
+            <button class="btn btn-primary" id="submitBatch" disabled>Submit Valid Rows</button>
+          </div>
+          <div id="batchPreview" class="batch-preview"></div>
+          <div class="notice-area" id="batchNotice"></div>
+        </section>
+
+        <section class="tab-panel" id="tab-mine">
+          <div class="section-head"><div><p class="section-kicker">My Submissions</p><h2>Lihat status submission</h2></div></div>
+          <div class="mine-toolbar">
+            <label class="field"><span>Guru / Uploader</span><select id="mineUploader"><option value="">Pilih guru</option></select></label>
+            <button class="btn btn-secondary" id="loadMine">Muat Submission</button>
+          </div>
+          <div id="mineList" class="submission-list empty-state">Pilih nama guru untuk melihat submission.</div>
+        </section>
+
+        <section class="tab-panel" id="tab-admin">
+          <div class="section-head"><div><p class="section-kicker">Admin Review</p><h2>Review resource yang masih pending</h2></div></div>
+          <div class="admin-toolbar">
+            <label class="field"><span>PIN Admin</span><input id="adminPin" type="password" autocomplete="off"></label>
+            <div class="admin-toolbar-actions">
+              <button class="btn btn-secondary" id="loadPending">Load Pending</button>
+              <button class="btn btn-primary" id="approveAllPending">Approve All</button>
+            </div>
+          </div>
+          <div id="pendingList" class="submission-list empty-state">Masukkan PIN untuk memuat submission pending.</div>
+        </section>
+      </section>
+    </main>
+
+    <footer class="footer"><span>NEO ILMA</span><span>Resource Submission Portal</span></footer>
+  </div>
+
+  <div class="loading-overlay" id="loadingOverlay"><div class="loader-card"><div class="spinner"></div><div>Menyiapkan portal...</div></div></div>
+  <?!= include("Scripts"); ?>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "name": "neo-ilma-submission-portal-gas",
+  "version": "3.7.2-pingate-folder-ready",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node tools/validate-package.mjs",
+    "test": "node tests/test_portal_pin_gate.mjs && node tests/test_revision_integration.mjs",
+    "setup:clasp": "node tools/configure-clasp.mjs"
+  }
+}

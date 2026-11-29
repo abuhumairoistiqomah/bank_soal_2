@@ -10,6 +10,7 @@ import {
   parseClassesFromGrade,
 } from "../utils/resourceFilters";
 import BrowseByProgram from "./BrowseByProgram";
+import type { ResourceMetadata } from "../utils/resourceMetadata";
 import {
   BarChart3,
   BookOpen,
@@ -20,17 +21,19 @@ import {
 
 interface DashboardStatsProps {
   worksheets: Worksheet[];
+  metadata?: ResourceMetadata | null;
   selectedClass?: string;
   onGradeClick: (className: string) => void;
 }
 
 export default function DashboardStats({
   worksheets,
+  metadata,
   selectedClass,
   onGradeClick,
 }: DashboardStatsProps) {
   const totalResources =
-    worksheets.length;
+    metadata?.totalResources ?? worksheets.length;
 
   const totalSchoolClasses =
     ALL_SCHOOL_CLASSES.length;
@@ -160,7 +163,7 @@ export default function DashboardStats({
           </div>
           <div>
             <div className="font-display text-xl font-black text-slate-950">
-              {activeClassesCount}
+              {metadata?.totalClasses ?? activeClassesCount}
               <span className="ml-1 text-xs font-bold text-slate-400">
                 /{totalSchoolClasses}
               </span>
@@ -177,7 +180,7 @@ export default function DashboardStats({
           </div>
           <div>
             <div className="font-display text-xl font-black text-slate-950">
-              {totalSubjectsCount}
+              {metadata?.totalSubjects ?? totalSubjectsCount}
             </div>
             <div className="text-[9px] font-black uppercase tracking-wide text-slate-500">
               Mapel
@@ -191,12 +194,12 @@ export default function DashboardStats({
           </div>
           <div>
             <div className="font-display text-xl font-black text-slate-950">
-              {totalTopicsCount}
+              {metadata?.totalTopics ?? totalTopicsCount}
             </div>
             <div className="text-[9px] font-black uppercase tracking-wide text-slate-500">
               Topik
               <span className="ml-1 font-medium normal-case text-slate-400">
-                · {totalChaptersCount} Bab
+                · {metadata?.totalChapters ?? totalChaptersCount} Bab
               </span>
             </div>
           </div>
@@ -205,6 +208,7 @@ export default function DashboardStats({
 
       <BrowseByProgram
         worksheets={worksheets}
+        aggregateClassCounts={metadata?.classCounts}
         selectedClass={selectedClass}
         onSelectClass={onGradeClick}
       />

@@ -5,6 +5,7 @@ import { GraduationCap, Layers, ChevronRight, ChevronDown, ChevronUp } from "luc
 
 interface BrowseByProgramProps {
   worksheets: Worksheet[];
+  aggregateClassCounts?: Record<string, number>;
   selectedClass?: string;
   onSelectClass: (className: string) => void;
 }
@@ -13,6 +14,7 @@ const BROWSE_VISIBILITY_KEY = "neo_ilma_browse_program_expanded_v1";
 
 export default function BrowseByProgram({
   worksheets,
+  aggregateClassCounts,
   selectedClass,
   onSelectClass,
 }: BrowseByProgramProps) {
@@ -47,8 +49,8 @@ export default function BrowseByProgram({
 
   // Pre-calculate class counts in a single pass with useMemo (Rule 35: Avoid recalculating large arrays repeatedly)
   const { counts: classCounts } = useMemo(() => {
-    return getClassCounts(worksheets);
-  }, [worksheets]);
+    return aggregateClassCounts ? { counts: aggregateClassCounts } : getClassCounts(worksheets);
+  }, [worksheets, aggregateClassCounts]);
 
   // Fast O(1) lookup
   const getClassCount = (className: string) => {

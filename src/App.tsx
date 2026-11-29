@@ -3,6 +3,7 @@ import React, {
   useEffect,
   useRef,
   useState,
+  useMemo,
 } from "react";
 import Header from "./components/Header";
 import DashboardStats from "./components/DashboardStats";
@@ -11,6 +12,12 @@ import MyClassesPanel from "./components/MyClassesPanel";
 import ClassSelectionDialog from "./components/ClassSelectionDialog";
 import ClassRequiredState from "./components/ClassRequiredState";
 import WorksheetList from "./components/WorksheetList";
+import HistoricalExplorer from "./components/HistoricalExplorer";
+import FreeSearchExplorer from "./components/FreeSearchExplorer";
+import { isFreeSearchMode } from "./utils/freeSearch";
+import { isHistoricalMode, parseHistoricalFilters, type HistoricalFilters } from "./utils/historicalExplorer";
+import { getSmartLearningContext } from "./utils/smartContext";
+import type { ResourceMetadata } from "./utils/resourceMetadata";
 import SettingsPanel from "./components/SettingsPanel";
 import type { Worksheet } from "./types";
 import { AlertCircle, RefreshCw } from "lucide-react";
@@ -23,17 +30,20 @@ import {
   type ClassPreferences,
 } from "./utils/classPreferences";
 import { shouldShowClassSelectionGate } from "./utils/classSelection";
+import {
+  readSmartCache,
+  writeSmartCache,
+  readLegacyScopedCache,
+  readLegacyMetadataCache,
+  readLegacyFullCache,
+  removeLegacyCaches,
+  isSmartCacheFresh,
+  pruneSmartCache,
+} from "./utils/smartCache";
+import { resourceRequestDeduper } from "./utils/requestDeduper";
+
 
 const GAS_URL_STORAGE_KEY = "neo_ilma_gas_url";
-
-// New cache version, while still being able to read older last-good caches.
-const RESOURCE_CACHE_KEY = "neo_ilma_resource_cache_v5";
-const LEGACY_RESOURCE_CACHE_KEYS = [
-  "neo_ilma_resource_cache_v4",
-  "neo_ilma_resource_cache_v3",
-  "neo_ilma_resource_cache_v2",
-  "neo_ilma_resource_cache_v1",
-];
 
 const DEFAULT_GAS_URL =
   "https://script.google.com/macros/s/AKfycbw8GU3fdLoPqT2e1cFDeesfK5MuSvht3IJrcvPf_P8CU8y8vzyIJ4L1t8y9vMnWaiRn/exec";
@@ -46,11 +56,56 @@ const OLD_DEFAULT_URLS = new Set([
 
 const ONE_HOUR_MS = 60 * 60 * 1000;
 
+// Legacy wrappers now read the bounded V3.6.3 store first. Legacy caches
+// are used only as a one-time offline fallback during migration.
 type CachedResources = {
   gasUrl: string;
   savedAt: number;
   data: Worksheet[];
+  fresh?: boolean;
 };
+function readScopedCache(gasUrl: string, scope: string): CachedResources | null {
+  const hit = readSmartCache<Worksheet[]>("scoped", gasUrl, scope)
+    ?? readLegacyScopedCache<Worksheet[]>(gasUrl, scope);
+  return hit && Array.isArray(hit.data) ? { gasUrl, ...hit } : null;
+}
+function writeScopedCache(gasUrl: string, scope: string, data: Worksheet[], savedAt: number): void {
+  let stored = writeSmartCache("scoped", gasUrl, scope, data, savedAt);
+  if (!stored) {
+    // A large V3.6.2 cache may occupy the quota. Since live data is already
+    // loaded, retire this obsolete entry and retry the bounded new format.
+    removeLegacyCaches("scoped", gasUrl, scope);
+    stored = writeSmartCache("scoped", gasUrl, scope, data, savedAt);
+  }
+  if (stored) removeLegacyCaches("scoped", gasUrl, scope);
+}
+function readMetadataCache(gasUrl: string): ResourceMetadata | null {
+  const hit = readSmartCache<ResourceMetadata>("metadata", gasUrl)
+    ?? readLegacyMetadataCache<ResourceMetadata>(gasUrl);
+  return hit?.data?.version === 1 ? hit.data : null;
+}
+function writeMetadataCache(gasUrl: string, metadata: ResourceMetadata, savedAt = Date.now()): void {
+  let stored = writeSmartCache("metadata", gasUrl, "all", metadata, savedAt);
+  if (!stored) {
+    removeLegacyCaches("metadata", gasUrl);
+    stored = writeSmartCache("metadata", gasUrl, "all", metadata, savedAt);
+  }
+  if (stored) removeLegacyCaches("metadata", gasUrl);
+}
+function readResourceCache(gasUrl: string): CachedResources | null {
+  const hit = readSmartCache<Worksheet[]>("full", gasUrl)
+    ?? readLegacyFullCache<Worksheet[]>(gasUrl);
+  return hit && Array.isArray(hit.data) ? { gasUrl, ...hit } : null;
+}
+function writeResourceCache(gasUrl: string, data: Worksheet[], savedAt: number): void {
+  const stored = writeSmartCache("full", gasUrl, "all", data, savedAt);
+  if (!stored) {
+    // Preserve an oversized legacy Free Search cache as offline fallback.
+    // Never write a >1.3M-char payload into LocalStorage again.
+    return;
+  }
+  removeLegacyCaches("full", gasUrl);
+}
 
 type FetchOptions = {
   manual?: boolean;
@@ -66,61 +121,6 @@ function getInitialGasUrl(): string {
   }
 
   return saved;
-}
-
-function readResourceCache(gasUrl: string): CachedResources | null {
-  const keys = [RESOURCE_CACHE_KEY, ...LEGACY_RESOURCE_CACHE_KEYS];
-
-  for (const key of keys) {
-    try {
-      const raw = localStorage.getItem(key);
-      if (!raw) continue;
-
-      const parsed = JSON.parse(raw) as Partial<CachedResources>;
-
-      if (
-        parsed.gasUrl === gasUrl &&
-        Array.isArray(parsed.data)
-      ) {
-        return {
-          gasUrl,
-          savedAt:
-            typeof parsed.savedAt === "number" && Number.isFinite(parsed.savedAt)
-              ? parsed.savedAt
-              : 0,
-          data: parsed.data as Worksheet[],
-        };
-      }
-    } catch {
-      // Try the next cache version.
-    }
-  }
-
-  return null;
-}
-
-function writeResourceCache(
-  gasUrl: string,
-  data: Worksheet[],
-  savedAt: number,
-) {
-  try {
-    const cache: CachedResources = {
-      gasUrl,
-      savedAt,
-      data,
-    };
-
-    localStorage.setItem(
-      RESOURCE_CACHE_KEY,
-      JSON.stringify(cache),
-    );
-  } catch (error) {
-    console.warn(
-      "Unable to save NEO ILMA resource cache:",
-      error,
-    );
-  }
 }
 
 function localHourKey(timestamp: number): string {
@@ -211,7 +211,48 @@ async function parseJsonResponse(
   }
 }
 
+async function requestResourceRows(endpoint: string): Promise<Worksheet[]> {
+  return resourceRequestDeduper.run(`resources:${endpoint}`, async () => {
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const response = await fetchWithTimeout(endpoint);
+        if (!response.ok) throw new Error(`Resource API HTTP ${response.status}`);
+        const payload = await parseJsonResponse(response);
+        if (payload.success !== true || !Array.isArray(payload.data)) {
+          throw new Error(typeof payload.error === "string" ? payload.error : "Resource API returned invalid data.");
+        }
+        return payload.data as Worksheet[];
+      } catch (error) {
+        lastError = error;
+        if (attempt === 0) await new Promise(resolve => window.setTimeout(resolve, 800));
+      }
+    }
+    throw lastError;
+  });
+}
+
+async function requestMetadata(endpoint: string): Promise<ResourceMetadata> {
+  return resourceRequestDeduper.run(`metadata:${endpoint}`, async () => {
+    const response = await fetchWithTimeout(endpoint);
+    if (!response.ok) throw new Error(`Metadata API HTTP ${response.status}`);
+    const payload = await parseJsonResponse(response);
+    const next = payload.metadata as ResourceMetadata | undefined;
+    if (payload.success !== true || !next || next.version !== 1) throw new Error("Metadata unavailable");
+    return next;
+  });
+}
+
 export default function App() {
+  // A historical explorer runs in its own tab and must never modify
+  // the saved active family class from the parent learning page.
+  const historyMode = useRef(
+    typeof window !== "undefined" && isHistoricalMode(window.location.search),
+  ).current;
+  const freeSearchMode = useRef(
+    typeof window !== "undefined" && isFreeSearchMode(window.location.search),
+  ).current;
+
   // Dashboard remains the main page.
   // Selecting a class only updates Resource Finder and scrolls to it.
   const [activeView, setActiveView] =
@@ -237,7 +278,7 @@ export default function App() {
         const urlClass =
           params.get("class");
 
-        if (urlClass) {
+        if (urlClass && !historyMode && !freeSearchMode) {
           initialPreferences =
             activateClassPreference(
               storedPreferences,
@@ -272,12 +313,39 @@ export default function App() {
   const [gasUrl, setGasUrl] =
     useState<string>(() => getInitialGasUrl());
 
+  const [historyPeriod, setHistoryPeriod] = useState(() => {
+    const filters = parseHistoricalFilters(typeof window !== "undefined" ? window.location.search : "");
+    return { className: filters.selectedClass, academicYear: filters.academicYear, semester: filters.semester };
+  });
+  const smartPeriod = useMemo(() => getSmartLearningContext(), []);
+  // Free Search deliberately retains the full-collection endpoint.
+  const scopeKey = freeSearchMode ? "all" : historyMode
+    ? `history|${historyPeriod.className}|${historyPeriod.academicYear}|${historyPeriod.semester}`
+    : selectedClass ? `parent|${selectedClass}|${smartPeriod.academicYear}|${smartPeriod.semester}` : "none";
+  const scopeQuery = useMemo(() => {
+    if (freeSearchMode || scopeKey === "none") return "";
+    const params = new URLSearchParams();
+    if (historyMode) {
+      if (historyPeriod.className !== "All") params.set("class", historyPeriod.className);
+      params.set("year", historyPeriod.academicYear);
+      if (historyPeriod.semester !== "All") params.set("semester", historyPeriod.semester);
+    } else {
+      params.set("class", selectedClass || "");
+      params.set("year", smartPeriod.academicYear);
+      params.set("semester", smartPeriod.semester);
+    }
+    return params.toString();
+  }, [freeSearchMode, historyMode, historyPeriod, scopeKey, selectedClass, smartPeriod]);
+  const [metadata, setMetadata] = useState<ResourceMetadata | null>(() =>
+    (freeSearchMode ? null : readMetadataCache(getInitialGasUrl()))
+  );
+
   const initialCacheRef =
     useRef<CachedResources | null>(null);
 
   if (initialCacheRef.current === null) {
     initialCacheRef.current =
-      readResourceCache(gasUrl);
+      (freeSearchMode ? readResourceCache(gasUrl) : readScopedCache(gasUrl, scopeKey));
   }
 
   const initialCache = initialCacheRef.current;
@@ -297,11 +365,12 @@ export default function App() {
 
   const [loading, setLoading] =
     useState(
-      () => (initialCache?.data?.length ?? 0) === 0,
+      () => scopeKey !== "none" && !initialCache,
     );
 
   const [refreshing, setRefreshing] =
     useState(false);
+  const [usingCachedData, setUsingCachedData] = useState(Boolean(initialCache));
 
   const [error, setError] =
     useState<string | null>(null);
@@ -328,8 +397,23 @@ export default function App() {
         : null,
     );
 
-  const fetchInFlightRef =
-    useRef(false);
+  const fetchInFlightRef = useRef<{ key: string; token: number; promise: Promise<boolean>; reportError: boolean } | null>(null);
+  const requestSequenceRef = useRef(0);
+  const metadataRequestSequenceRef = useRef(0);
+  const [loadedScopeKey, setLoadedScopeKey] = useState<string | null>(
+    initialCache ? scopeKey : null
+  );
+  const [loadedSource, setLoadedSource] = useState<string | null>(initialCache ? gasUrl : null);
+  const loadedScopeKeyRef = useRef<string | null>(initialCache ? scopeKey : null);
+  const loadedSourceRef = useRef<string | null>(initialCache ? gasUrl : null);
+  const metadataSourceRef = useRef(gasUrl);
+  metadataSourceRef.current = gasUrl;
+  function markLoaded(source: string | null, scope: string | null) {
+    loadedSourceRef.current = source;
+    loadedScopeKeyRef.current = scope;
+    setLoadedSource(source);
+    setLoadedScopeKey(scope);
+  }
 
   useEffect(() => {
     worksheetsRef.current = worksheets;
@@ -339,174 +423,160 @@ export default function App() {
     lastUpdatedAtRef.current = lastUpdatedAt;
   }, [lastUpdatedAt]);
 
-  // V3.2 — Persist the family class profile locally.
-  // No account or server-side personal data is required.
+  // Clean up expired/outdated context caches on each app launch.
+  useEffect(() => { pruneSmartCache(); }, []);
+
+  // V3.2 — Persist family class profile only on the primary dashboard.
+  // The historical tab must never overwrite the active class stored by it.
   useEffect(() => {
+    if (historyMode || freeSearchMode) return;
     writeClassPreferences({
       savedClasses,
       ...(selectedClass
         ? { activeClass: selectedClass }
         : {}),
     });
-  }, [savedClasses, selectedClass]);
+  }, [savedClasses, selectedClass, historyMode, freeSearchMode]);
 
-  const fetchWorksheets = useCallback(
-    async (
-      urlToFetch: string,
-      options: FetchOptions = {},
-    ): Promise<boolean> => {
-      const {
-        manual = false,
-        showErrorWithCachedData = false,
-      } = options;
+  // V3.6.3: stale-while-revalidate + source-and-scope isolation.
+  const fetchWorksheets = useCallback((
+    urlToFetch: string,
+    options: FetchOptions = {},
+  ): Promise<boolean> => {
+    if (scopeKey === "none") {
+      worksheetsRef.current = [];
+      setWorksheets([]);
+      markLoaded(urlToFetch, "none");
+      setLoading(false);
+      setRefreshing(false);
+      return Promise.resolve(true);
+    }
+    const key = `${urlToFetch}|${scopeKey}`;
+    // Concurrent manual, hourly, and visibility requests share one result.
+    if (fetchInFlightRef.current?.key === key) {
+      if (options.manual || options.showErrorWithCachedData) fetchInFlightRef.current.reportError = true;
+      return fetchInFlightRef.current.promise;
+    }
+    const cached = freeSearchMode ? readResourceCache(urlToFetch) : readScopedCache(urlToFetch, scopeKey);
+    const hadData = loadedScopeKeyRef.current === scopeKey && loadedSourceRef.current === urlToFetch;
+    const cachedCurrent = cached && !hadData;
+    if (cachedCurrent) {
+      worksheetsRef.current = cached.data;
+      lastUpdatedAtRef.current = cached.savedAt || null;
+      setWorksheets(cached.data);
+      setLastUpdatedAt(cached.savedAt || null);
+      markLoaded(urlToFetch, scopeKey);
+      setUsingCachedData(true);
+    } else if (!hadData) {
+      worksheetsRef.current = [];
+      lastUpdatedAtRef.current = null;
+      setWorksheets([]);
+      setLastUpdatedAt(null);
+      markLoaded(null, null);
+      setUsingCachedData(false);
+    }
+    // Fresh data stays instant. The hour boundary or manual Refresh will
+    // trigger revalidation; cached data must never be used forever.
+    const fresh = hadData
+      ? isSmartCacheFresh(lastUpdatedAtRef.current || 0)
+      : Boolean(cached?.fresh);
+    if (!options.manual && fresh) {
+      setLoading(false);
+      setRefreshing(false);
+      setError(null);
+      return Promise.resolve(true);
+    }
+    if (hadData || cachedCurrent) {
+      setRefreshing(true);
+      setLoading(false);
+    } else {
+      setLoading(true);
+      setRefreshing(false);
+    }
+    if (!hadData || options.manual) setError(null);
 
-      // Do not stack automatic requests if focus/visibility/hour events
-      // happen at nearly the same time.
-      if (fetchInFlightRef.current) {
-        return false;
-      }
-
-      fetchInFlightRef.current = true;
-
-      const hasExistingData =
-        worksheetsRef.current.length > 0;
-
-      if (hasExistingData) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
-      }
-
-      if (!hasExistingData || manual) {
-        setError(null);
-      }
-
-      const queryParam =
-        urlToFetch
-          ? `?url=${encodeURIComponent(urlToFetch)}`
-          : "";
-
-      const endpoint =
-        `/api/worksheets${queryParam}`;
-
-      let lastError: unknown;
-
+    const token = ++requestSequenceRef.current;
+    const params = new URLSearchParams();
+    if (urlToFetch) params.set("url", urlToFetch);
+    for (const [field, value] of new URLSearchParams(scopeQuery)) params.set(field, value);
+    const endpoint = `/api/worksheets?${params.toString()}`;
+    const promise = (async (): Promise<boolean> => {
       try {
-        // Retry once for a short Vercel/GAS hiccup.
-        for (
-          let attempt = 1;
-          attempt <= 2;
-          attempt++
-        ) {
-          try {
-            const response =
-              await fetchWithTimeout(endpoint);
-
-            if (!response.ok) {
-              throw new Error(
-                `Failed to load data from server: HTTP ${response.status}`,
-              );
-            }
-
-            const responseData =
-              await parseJsonResponse(response);
-
-            if (
-              responseData.success !== true ||
-              !Array.isArray(responseData.data)
-            ) {
-              throw new Error(
-                typeof responseData.error === "string"
-                  ? responseData.error
-                  : "Failed to load data from API.",
-              );
-            }
-
-            const nextWorksheets =
-              responseData.data as Worksheet[];
-
-            const successTime =
-              Date.now();
-
-            worksheetsRef.current =
-              nextWorksheets;
-
-            lastUpdatedAtRef.current =
-              successTime;
-
-            setWorksheets(
-              nextWorksheets,
-            );
-
-            setLastUpdatedAt(
-              successTime,
-            );
-
-            writeResourceCache(
-              urlToFetch,
-              nextWorksheets,
-              successTime,
-            );
-
-            setError(null);
-
-            return true;
-          } catch (attemptError) {
-            lastError = attemptError;
-
-            if (attempt < 2) {
-              await new Promise(
-                (resolve) =>
-                  window.setTimeout(
-                    resolve,
-                    800,
-                  ),
-              );
-            }
-          }
+        const rows = await requestResourceRows(endpoint);
+        if (fetchInFlightRef.current?.token !== token) return false;
+        const now = Date.now();
+        worksheetsRef.current = rows;
+        lastUpdatedAtRef.current = now;
+        setWorksheets(rows);
+        setLastUpdatedAt(now);
+        markLoaded(urlToFetch, scopeKey);
+        setUsingCachedData(false);
+        if (freeSearchMode) writeResourceCache(urlToFetch, rows, now);
+        else writeScopedCache(urlToFetch, scopeKey, rows, now);
+        setError(null);
+        return true;
+      } catch (error) {
+        if (fetchInFlightRef.current?.token !== token) return false;
+        if (cachedCurrent || hadData) setUsingCachedData(true);
+        if ((!cachedCurrent && !hadData) || options.showErrorWithCachedData || fetchInFlightRef.current?.reportError) {
+          setError(error instanceof Error ? error.message : "Gagal memuat materi.");
         }
-
-        throw lastError;
-      } catch (err: unknown) {
-        const message =
-          err instanceof Error
-            ? err.message
-            : "An error occurred while loading data.";
-
-        console.warn(
-          "Error fetching worksheets:",
-          err,
-        );
-
-        // Background failure stays silent if usable data already exists.
-        // Manual refresh still shows the problem to the user.
-        if (
-          !hasExistingData ||
-          showErrorWithCachedData
-        ) {
-          setError(message);
-        }
-
         return false;
       } finally {
-        fetchInFlightRef.current =
-          false;
-
-        setLoading(false);
-        setRefreshing(false);
+        if (fetchInFlightRef.current?.token === token) {
+          fetchInFlightRef.current = null;
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
-    },
-    [],
-  );
+    })();
+    fetchInFlightRef.current = { key, token, promise, reportError: Boolean(options.manual || options.showErrorWithCachedData) };
+    return promise;
+  }, [freeSearchMode, scopeKey, scopeQuery]);
+
+  // Metadata is independent of the active parent class and contains NO
+  // individual resource rows. It powers all-time Subject Home and statistics.
+  const fetchMetadata = useCallback(async (source: string, force = false) => {
+    if (freeSearchMode) return;
+    const cached = readSmartCache<ResourceMetadata>("metadata", source);
+    if (!force && cached?.fresh && cached.data.version === 1) {
+      if (metadataSourceRef.current === source) setMetadata(cached.data);
+      return;
+    }
+    const metadataToken = ++metadataRequestSequenceRef.current;
+    const params = new URLSearchParams({ view: "metadata" });
+    if (source) params.set("url", source);
+    try {
+      const next = await requestMetadata(`/api/worksheets?${params.toString()}`);
+      if (metadataToken !== metadataRequestSequenceRef.current || metadataSourceRef.current !== source) return;
+      setMetadata(next);
+      writeMetadataCache(source, next);
+    } catch (error) {
+      console.warn("NEO ILMA metadata refresh failed (last good cache retained):", error);
+    }
+  }, [freeSearchMode]);
 
   // INITIAL LOAD:
-  // Always try the network on app open / GAS URL change.
-  // Cached data can still be displayed immediately while the request runs.
+  // A fresh same-hour cache avoids redundant API work. Stale cache is
+  // displayed immediately and revalidated in the background.
   useEffect(() => {
-    void fetchWorksheets(gasUrl);
+    void fetchMetadata(gasUrl);
+  }, [gasUrl, fetchMetadata]);
 
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gasUrl]);
+  useEffect(() => {
+    // Scope changes must invalidate older responses even if an old request
+    // hasn't finished yet. Cache may make returning to a class instant.
+    requestSequenceRef.current += 1;
+    fetchInFlightRef.current = null;
+    if (scopeKey === "none") {
+      worksheetsRef.current = [];
+      setWorksheets([]);
+      markLoaded(gasUrl, "none");
+      setLoading(false);
+      return;
+    }
+    void fetchWorksheets(gasUrl);
+  }, [gasUrl, scopeKey]);
 
   // TOP OF EVERY HOUR:
   // 00:00, 01:00, 02:00, ...
@@ -518,10 +588,12 @@ export default function App() {
     const firstHourlyTimeoutId =
       window.setTimeout(() => {
         void fetchWorksheets(gasUrl);
+        void fetchMetadata(gasUrl);
 
         hourlyIntervalId =
           window.setInterval(() => {
             void fetchWorksheets(gasUrl);
+            void fetchMetadata(gasUrl);
           }, ONE_HOUR_MS);
       }, msUntilNextHour());
 
@@ -538,7 +610,7 @@ export default function App() {
         );
       }
     };
-  }, [gasUrl, fetchWorksheets]);
+  }, [gasUrl, fetchWorksheets, fetchMetadata]);
 
   // MOBILE / BACKGROUND RECOVERY:
   // Mobile browsers often pause timers while the tab/app is sleeping.
@@ -557,6 +629,7 @@ export default function App() {
         )
       ) {
         void fetchWorksheets(gasUrl);
+        void fetchMetadata(gasUrl);
       }
     };
 
@@ -599,7 +672,7 @@ export default function App() {
         handleVisibilityChange,
       );
     };
-  }, [gasUrl, fetchWorksheets]);
+  }, [gasUrl, fetchWorksheets, fetchMetadata]);
 
   const handleSaveGasUrl = (
     url: string,
@@ -613,8 +686,9 @@ export default function App() {
 
     setTestResult(null);
 
-    const cachedForNewUrl =
-      readResourceCache(url);
+    metadataRequestSequenceRef.current += 1; // Ignore old-source metadata responses.
+    setMetadata(freeSearchMode ? null : readMetadataCache(url));
+    const cachedForNewUrl = freeSearchMode ? readResourceCache(url) : readScopedCache(url, scopeKey);
 
     if (
       cachedForNewUrl &&
@@ -629,6 +703,8 @@ export default function App() {
       setWorksheets(
         cachedForNewUrl.data,
       );
+      markLoaded(url, scopeKey);
+      setUsingCachedData(true);
 
       setLastUpdatedAt(
         cachedForNewUrl.savedAt || null,
@@ -640,8 +716,10 @@ export default function App() {
       lastUpdatedAtRef.current = null;
 
       setWorksheets([]);
+      markLoaded(null, null);
+      setUsingCachedData(false);
       setLastUpdatedAt(null);
-      setLoading(true);
+      setLoading(scopeKey !== "none");
     }
   };
 
@@ -851,6 +929,7 @@ export default function App() {
   };
 
   const requiresClassSelection =
+    !historyMode &&
     activeView === "dashboard" &&
     shouldShowClassSelectionGate(
       selectedClass,
@@ -864,6 +943,90 @@ export default function App() {
       false,
     );
   };
+
+  // Never render rows from a different class/year/semester while a new
+  // request is pending. Shared-grade entries still come from the new scope.
+  const displayedWorksheets = loadedScopeKey === scopeKey && loadedSource === gasUrl ? worksheets : [];
+  const currentScopeIsLoaded = loadedScopeKey === scopeKey && loadedSource === gasUrl;
+
+  // V3.5.4: Free Search is its own full-page tab. It does not render
+  // family class selection, never reads the main learning filters, and
+  // never writes the family preference state or its current class.
+  if (freeSearchMode) {
+    return (
+      <div id="neo-ilma-free-search-root" className="min-h-screen bg-slate-50 font-sans text-slate-800 antialiased">
+        <div className="border-b border-violet-100 bg-white px-4 py-4 shadow-xs sm:px-6">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-4">
+            <div>
+              <div className="font-display text-base font-black tracking-tight text-blue-800">NEO ILMA</div>
+              <div className="text-[11px] font-semibold text-slate-500">Bank Sumber Belajar · AL-WILDAN 10 JAKARTA</div>
+            </div>
+            <span className="rounded-full bg-violet-100 px-3 py-1.5 text-[11px] font-black text-violet-800">Pencarian Bebas</span>
+          </div>
+        </div>
+        <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+          {error && (
+            <div role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+              Data belum berhasil disinkronkan: {error}
+              <button type="button" onClick={() => void fetchWorksheets(gasUrl, { manual: true, showErrorWithCachedData: true })}
+                className="ml-3 font-black text-blue-700 underline">Coba lagi</button>
+            </div>
+          )}
+          <DataFreshnessBar lastUpdatedAt={lastUpdatedAt} isRefreshing={refreshing} usingCachedData={usingCachedData} />
+          {loading && !currentScopeIsLoaded ? (
+            <div className="rounded-2xl border border-slate-200 bg-white px-6 py-20 text-center text-sm font-semibold text-slate-600">
+              Memuat bank materi untuk Pencarian Bebas...
+            </div>
+          ) : (
+            <FreeSearchExplorer worksheets={displayedWorksheets} />
+          )}
+        </main>
+        <footer className="mt-16 border-t border-slate-200 bg-white py-7 text-center text-[11px] text-slate-500">
+          © 2026 Istiqomah&apos;s House of Harmony Team x AL-WILDAN ISLAMIC SCHOOL 10 JAKARTA.
+        </footer>
+      </div>
+    );
+  }
+
+  // Historical mode is a separate, URL-addressable view. It does not render
+  // the family class dialog or main Subject Home and never writes the URL's
+  // class/subject/year into the family preferences.
+  if (historyMode) {
+    return (
+      <div id="neo-ilma-history-root" className="min-h-screen bg-slate-50 font-sans text-slate-800 antialiased">
+        <div className="border-b border-indigo-100 bg-white px-4 py-4 shadow-xs sm:px-6">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-4">
+            <div>
+              <div className="font-display text-base font-black tracking-tight text-blue-800">NEO ILMA</div>
+              <div className="text-[11px] font-semibold text-slate-500">Bank Sumber Belajar · AL-WILDAN 10 JAKARTA</div>
+            </div>
+            <span className="rounded-full bg-indigo-50 px-3 py-1.5 text-[11px] font-black text-indigo-700">Materi Historis</span>
+          </div>
+        </div>
+        <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+          {error && (
+            <div role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+              Data belum berhasil disinkronkan: {error}
+              <button type="button" onClick={() => void fetchWorksheets(gasUrl, { manual: true, showErrorWithCachedData: true })}
+                className="ml-3 font-black text-blue-700 underline">Coba lagi</button>
+            </div>
+          )}
+          <DataFreshnessBar lastUpdatedAt={lastUpdatedAt} isRefreshing={refreshing} usingCachedData={usingCachedData} />
+          {/* Keep explorer mounted during period fetches so its selected
+              subject, query, filters and scroll state aren't lost. */}
+          <HistoricalExplorer
+            worksheets={displayedWorksheets}
+            metadata={metadata}
+            isLoading={loading && !currentScopeIsLoaded}
+            onPeriodChange={setHistoryPeriod}
+          />
+        </main>
+        <footer className="mt-16 border-t border-slate-200 bg-white py-7 text-center text-[11px] text-slate-500">
+          © 2026 Istiqomah&apos;s House of Harmony Team x AL-WILDAN ISLAMIC SCHOOL 10 JAKARTA.
+        </footer>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -882,15 +1045,10 @@ export default function App() {
         activeView={activeView}
         onViewChange={handleViewChange}
         gasConfigured={Boolean(gasUrl)}
-        onRefresh={() =>
-          fetchWorksheets(
-            gasUrl,
-            {
-              manual: true,
-              showErrorWithCachedData: true,
-            },
-          )
-        }
+        onRefresh={() => {
+          void fetchMetadata(gasUrl, true);
+          void fetchWorksheets(gasUrl, { manual: true, showErrorWithCachedData: true });
+        }}
         isRefreshing={refreshing}
       />
 
@@ -929,8 +1087,7 @@ export default function App() {
           </div>
         )}
 
-        {loading &&
-        worksheets.length === 0 ? (
+        {loading && !currentScopeIsLoaded ? (
           <div className="flex flex-col items-center justify-center gap-4 py-24">
             <div className="relative">
               <div className="h-12 w-12 animate-spin rounded-full border-4 border-slate-200 border-t-blue-600" />
@@ -956,6 +1113,7 @@ export default function App() {
                   isRefreshing={
                     refreshing
                   }
+                  usingCachedData={usingCachedData}
                 />
 
                 <MyClassesPanel
@@ -969,9 +1127,8 @@ export default function App() {
                 <div className="border-t border-slate-200/60 pt-6">
                   {selectedClass ? (
                     <WorksheetList
-                      worksheets={
-                        worksheets
-                      }
+                      worksheets={displayedWorksheets}
+                      metadata={metadata}
                       selectedGrade={
                         selectedClass
                       }
@@ -985,9 +1142,8 @@ export default function App() {
                 </div>
 
                 <DashboardStats
-                  worksheets={
-                    worksheets
-                  }
+                  worksheets={displayedWorksheets}
+                  metadata={metadata}
                   selectedClass={
                     selectedClass
                   }

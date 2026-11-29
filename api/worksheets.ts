@@ -1,4 +1,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { buildResourceMetadata } from "../src/utils/resourceMetadata";
+import { gasRevisionUrl, parseDataRevisionStatus } from "../src/utils/dataRevision";
+import {
+  filterResourcesByContext,
+  parseContextualFilters,
+  responseContext,
+} from "../src/utils/contextualApi";
 
 const DEFAULT_GAS_URL =
   process.env.APPS_SCRIPT_URL ||
@@ -267,6 +274,17 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
   try {
     const requestUrl = new URL(req.url || "/api/worksheets", "http://localhost");
+    const view = requestUrl.searchParams.get("view");
+    if (view && view !== "metadata" && view !== "revision") {
+      res.setHeader("Cache-Control", "no-store");
+      return sendJson(res, 400, { success: false, error: "Invalid view. Use metadata, revision, or omit view.", data: [] });
+    }
+    const context = parseContextualFilters(requestUrl.searchParams);
+    if (context.ok === false) {
+      res.setHeader("Cache-Control", "no-store");
+      return sendJson(res, 400, { success: false, error: context.error, data: [] });
+    }
+
     const requestedGasUrl = clean(requestUrl.searchParams.get("url"));
     const gasUrl = requestedGasUrl || DEFAULT_GAS_URL;
 
@@ -279,8 +297,35 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       });
     }
 
+    if (view === "revision") {
+      res.setHeader("Cache-Control", "no-store");
+      // Explicitly disallow treating a scoped resource query as a global revision.
+      if (context.active) {
+        return sendJson(res, 400, { success: false, error: "Revision view does not accept class/year/semester filters." });
+      }
+      const response = await fetchWithTimeout(gasRevisionUrl(gasUrl), 15_000);
+      if (!response.ok) throw new Error(`Revision upstream returned HTTP ${response.status}`);
+      const raw = await response.json();
+      return sendJson(res, 200, {
+        success: true,
+        source: "gas",
+        revision: parseDataRevisionStatus(raw),
+      });
+    }
+
     const rawData = await fetchGasWithRetry(gasUrl);
     const standardizedData = standardizeData(rawData);
+    if (view === "metadata") {
+      res.setHeader("Cache-Control", "no-store");
+      return sendJson(res, 200, {
+        success: true,
+        source: "gas",
+        metadata: buildResourceMetadata(standardizedData),
+      });
+    }
+    const scopedData = context.active
+      ? filterResourcesByContext(standardizedData, context.filters)
+      : standardizedData;
 
     // Always ask GAS for the latest successful dataset.
     // Frontend localStorage remains the last-known-good fallback, so we keep
@@ -291,7 +336,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return sendJson(res, 200, {
       success: true,
       source: "gas",
-      data: standardizedData,
+      data: scopedData,
+      ...(context.active ? {
+        context: responseContext(context.filters, scopedData.length, standardizedData.length),
+      } : {}),
     });
   } catch (error: unknown) {
     const message =
@@ -299,6 +347,15 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
     console.warn("/api/worksheets upstream error:", message);
     res.setHeader("Cache-Control", "no-store");
+
+    // Revision failures must never be reported as "unchanged".
+    const requestedView = new URL(req.url || "/api/worksheets", "http://localhost").searchParams.get("view");
+    if (requestedView === "revision") {
+      return sendJson(res, 200, {
+        success: false, source: "upstream-error", error: message,
+        revision: parseDataRevisionStatus(null),
+      });
+    }
 
     // Intentionally return HTTP 200 so a temporary upstream problem does not
     // turn into an application-level HTTP 500 page. The frontend can keep its

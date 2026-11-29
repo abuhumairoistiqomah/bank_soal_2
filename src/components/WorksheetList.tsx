@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import { Worksheet } from "../types";
 import {
   getAcademicYearCounts,
@@ -16,6 +16,9 @@ import {
 import SubjectHome from "./SubjectHome";
 import MaterialFilterPanel from "./MaterialFilterPanel";
 import ResourceCard from "./ResourceCard";
+import HistoricalOfferCard from "./HistoricalOfferCard";
+import SubjectReturnShortcut from "./SubjectReturnShortcut";
+import FreeSearchShortcut from "./FreeSearchShortcut";
 import EmptyState from "./EmptyState";
 import {
   ArrowLeft,
@@ -33,9 +36,13 @@ import { getSmartLearningContext } from "../utils/smartContext";
 import { resourceMatchesClass } from "../utils/classTargets";
 import { scopeWorksheetsForResourceView } from "../utils/periodScope";
 import { getSubjectHomeData } from "../utils/subjectHome";
+import { returnToSubjectHomeFilters } from "../utils/parentNavigation";
+import { subjectsForClass, type ResourceMetadata } from "../utils/resourceMetadata";
+import { SUBJECT_CATALOG_BY_CLASS } from "../data/subjectCatalog";
 
 interface WorksheetListProps {
   worksheets: Worksheet[];
+  metadata?: ResourceMetadata | null;
   selectedGrade?: string; // e.g. "3 INTER", "8 MQ", or undefined/"" for all
   initialSubject?: string;
   onGradeChange?: (className: string) => void;
@@ -52,6 +59,7 @@ interface FilterState {
 
 export default function WorksheetList({
   worksheets,
+  metadata,
   selectedGrade,
   initialSubject = "All",
   onGradeChange,
@@ -285,6 +293,29 @@ export default function WorksheetList({
   const isChapterSelected = isSubjectSelected && filters.chapter !== "All" && filters.chapter !== "";
   const isTopicSelected = isChapterSelected && filters.topic !== "All" && filters.topic !== "";
 
+  // Scroll/focus only for an explicit back-to-subjects action, not on
+  // initial mount or when another component changes the active class.
+  const returnToSubjectHomePendingRef = useRef(false);
+
+  useEffect(() => {
+    if (isSubjectSelected || !returnToSubjectHomePendingRef.current) return;
+    returnToSubjectHomePendingRef.current = false;
+
+    const heading = document.getElementById("subject-home-title");
+    const subjectHome = document.getElementById("subject-home");
+    if (!subjectHome) return;
+
+    heading?.focus({ preventScroll: true });
+    const prefersReducedMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    subjectHome.scrollIntoView({
+      behavior: prefersReducedMotion ? "auto" : "smooth",
+      block: "start",
+    });
+  }, [isSubjectSelected]);
+
   const subjectHomeData = useMemo(
     () =>
       getSubjectHomeData(
@@ -292,11 +323,15 @@ export default function WorksheetList({
         isClassSelected
           ? filters.class
           : "",
+        new Date(),
+        SUBJECT_CATALOG_BY_CLASS,
+        subjectsForClass(metadata, filters.class),
       ),
     [
       worksheets,
       filters.class,
       isClassSelected,
+      metadata,
     ],
   );
 
@@ -434,6 +469,16 @@ export default function WorksheetList({
       type: "All",
     }));
 
+    setSearchQuery("");
+    setSortMode("newest");
+    setShowMaterialFilters(false);
+  };
+
+  // Back-navigation is different from selecting a new subject:
+  // it also restores viewport and keyboard focus to Subject Home.
+  const handleReturnToSubjectHome = () => {
+    returnToSubjectHomePendingRef.current = true;
+    setFilters((prev) => returnToSubjectHomeFilters(prev));
     setSearchQuery("");
     setSortMode("newest");
     setShowMaterialFilters(false);
@@ -580,7 +625,7 @@ export default function WorksheetList({
               <button
                 type="button"
                 onClick={() =>
-                  handleSubjectChange("All")
+                  handleReturnToSubjectHome()
                 }
                 className="mb-2 inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] font-black text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700"
               >
@@ -750,17 +795,17 @@ export default function WorksheetList({
             <div className="text-xs font-semibold text-slate-500">
               {totalPages > 1 ? (
                 <span>
-                  Showing{" "}
+                  Menampilkan{" "}
                   <strong className="text-slate-800">
                     {startIndex + 1}–{Math.min(startIndex + pageSize, sortedWorksheets.length)}
                   </strong>{" "}
-                  of <strong className="text-slate-800">{sortedWorksheets.length}</strong> resources
-                  (Halaman {currentPage} of {totalPages})
+                  dari <strong className="text-slate-800">{sortedWorksheets.length}</strong> materi
+                  (Halaman {currentPage} dari {totalPages})
                 </span>
               ) : (
                 <span>
-                  Menampilkan all <strong className="text-slate-800">{sortedWorksheets.length}</strong>{" "}
-                  resources
+                  Menampilkan semua <strong className="text-slate-800">{sortedWorksheets.length}</strong>{" "}
+                  materi
                 </span>
               )}
             </div>
@@ -771,6 +816,7 @@ export default function WorksheetList({
         <div id="worksheets-display-container">
           {sortedWorksheets.length === 0 ? (
             subjectPeriodTotal === 0 ? (
+              <div className="space-y-4">
               <div className="rounded-2xl border border-dashed border-amber-200 bg-amber-50/60 px-5 py-10 text-center" role="status">
                 <BookOpen className="mx-auto h-9 w-9 text-amber-600" />
                 <h4 className="mt-3 text-sm font-black text-slate-900">Belum ada materi untuk {filters.subject}</h4>
@@ -778,10 +824,15 @@ export default function WorksheetList({
                   Materi kelas {filters.class}, {filters.academicYear}, Semester {smartContext.semester} belum tersedia.
                   Mata pelajaran ini tetap ditampilkan agar Abu wa Ummu bisa menemukannya.
                 </p>
-                <button type="button" onClick={() => handleSubjectChange("All")}
-                  className="mt-4 inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl border border-blue-200 bg-white px-4 py-2 text-xs font-black text-blue-700 hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600">
-                  <ArrowLeft className="h-4 w-4" /> Kembali ke daftar mapel
-                </button>
+              </div>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <HistoricalOfferCard
+                  selectedClass={filters.class}
+                  selectedSubject={filters.subject}
+                  currentAcademicYear={smartContext.academicYear}
+                  emptySubject
+                />
+              </div>
               </div>
             ) : (
               <EmptyState
@@ -801,6 +852,13 @@ export default function WorksheetList({
                     selectedClass={isClassSelected ? filters.class : undefined}
                   />
                 ))}
+                {currentPage === totalPages && (
+                  <HistoricalOfferCard
+                    selectedClass={filters.class}
+                    selectedSubject={filters.subject}
+                    currentAcademicYear={smartContext.academicYear}
+                  />
+                )}
               </div>
 
               {/* Pagination Controls */}
@@ -811,7 +869,7 @@ export default function WorksheetList({
                   className="flex flex-col sm:flex-row items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
                 >
                   <div className="text-xs font-semibold text-slate-600">
-                    Page <strong className="text-slate-900">{currentPage}</strong> of{" "}
+                    Halaman <strong className="text-slate-900">{currentPage}</strong> dari{" "}
                     <strong className="text-slate-900">{totalPages}</strong>
                   </div>
 
@@ -830,7 +888,7 @@ export default function WorksheetList({
                       }`}
                     >
                       <ChevronLeft className="h-4 w-4" />
-                      <span>Prev</span>
+                      <span>Sebelumnya</span>
                     </button>
 
                     {/* Page Numbers */}
@@ -884,7 +942,7 @@ export default function WorksheetList({
                           : "bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100 hover:border-slate-300 active:scale-97"
                       }`}
                     >
-                      <span>Next</span>
+                      <span>Berikutnya</span>
                       <ChevronRight className="h-4 w-4" />
                     </button>
                   </div>
@@ -894,6 +952,15 @@ export default function WorksheetList({
           )}
         </div>
       </div>
+
+      {/* V3.5.3 — Always below materials AND pagination, including empty results. */}
+      <SubjectReturnShortcut
+        selectedClass={filters.class}
+        onReturn={handleReturnToSubjectHome}
+      />
+
+      {/* Distinct secondary journey: global exploration opens a NEW TAB. */}
+      <FreeSearchShortcut />
     </div>
   );
 }
