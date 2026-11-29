@@ -21,7 +21,7 @@ app.use(express.json());
 // Health Check API
 app.get("/api/health", (req, res) => {
   res.setHeader("Cache-Control", "no-store");
-  res.json({ success: true, status: "ok", service: "neo-ilma-api", check: "runtime-only", version: "3.7.2f", timestamp: new Date().toISOString() });
+  res.json({ success: true, status: "ok", service: "neo-ilma-api", check: "runtime-only", version: "3.7.2g", timestamp: new Date().toISOString() });
 });
 
 // Temporary teacher entry gate. Never expose the PIN in the browser bundle.
@@ -33,7 +33,7 @@ app.post("/api/submission-access", async (req, res) => {
   try {
     // Lazy-load the teacher gate: failures in that optional route must not
     // prevent the independent Resource API from starting in AI Studio.
-    const { getSubmissionPortalUrl, verifySubmissionPin } = await import("./src/utils/submissionPortal.server");
+    const { getSubmissionPortalUrl, verifySubmissionPin } = await import("./src/utils/submissionPortal.server.js");
     if (!verifySubmissionPin(req.body?.pin)) {
       return res.status(401).json({ success: false, error: "PIN akses tidak sesuai." });
     }

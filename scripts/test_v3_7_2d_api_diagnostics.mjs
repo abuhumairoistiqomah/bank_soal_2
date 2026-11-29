@@ -88,7 +88,7 @@ await test("all frontend paths use shared diagnostic helper", async () => {
 });
 await test("teacher PIN route is lazily loaded; no top-level coupling to resource server", async () => {
   assert.doesNotMatch(server, /^import .*submissionPortal\.server/m);
-  assert.match(server, /await import\("\.\/src\/utils\/submissionPortal\.server"\)/);
+  assert.match(server, /await import\("\.\/src\/utils\/submissionPortal\.server\.js"\)/);
 });
 await test("original resource endpoint and revision metadata preserved", async () => {
   assert.match(api, /parseContextualFilters/);

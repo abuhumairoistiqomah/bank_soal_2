@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   getSubmissionPortalUrl,
   verifySubmissionPin,
-} from "../src/utils/submissionPortal.server";
+} from "../src/utils/submissionPortal.server.js";
 
 type RequestWithBody = IncomingMessage & { body?: unknown };
 

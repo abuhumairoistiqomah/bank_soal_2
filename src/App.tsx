@@ -262,7 +262,7 @@ export default function App() {
     useState<"dashboard" | "settings">("dashboard");
 
   // Submission entry is deliberately separate from learning and search state.
-  // /submission opens the teacher portal link, whose GAS page enforces the PIN.
+  // /submission opens the server-verified PIN dialog before revealing the GAS link.
   const [submissionGateOpen, setSubmissionGateOpen] = useState(() => {
     if (typeof window === "undefined") return false;
     const typedSubmissionPath = /(?:^|\/)submission\/?$/i.test(window.location.pathname);

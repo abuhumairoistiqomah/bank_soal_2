@@ -9,9 +9,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 let count=0;
 async function test(name, fn){ await fn(); ++count; console.log("PASS",name); }
 const files = {
-  "../src/utils/resourceMetadata": { buildResourceMetadata: (rows)=>({version:1,totalResources:rows.length}) },
-  "../src/utils/dataRevision": { gasRevisionUrl: (u)=>u+"?view=revision",parseDataRevisionStatus: ()=>({kind:"neo-ilma-revision-v1",ready:false}) },
-  "../src/utils/contextualApi": {parseContextualFilters: ()=>({ok:true,active:false,filters:{}}), filterResourcesByContext: (r)=>r, responseContext: ()=>({})},
+  "../src/utils/resourceMetadata.js": { buildResourceMetadata: (rows)=>({version:1,totalResources:rows.length}) },
+  "../src/utils/dataRevision.js": { gasRevisionUrl: (u)=>u+"?view=revision",parseDataRevisionStatus: ()=>({kind:"neo-ilma-revision-v1",ready:false}) },
+  "../src/utils/contextualApi.js": {parseContextualFilters: ()=>({ok:true,active:false,filters:{}}), filterResourcesByContext: (r)=>r, responseContext: ()=>({})},
 };
 const p=path.join(root,"api/worksheets.ts");
 const js=ts.transpileModule(fs.readFileSync(p,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;

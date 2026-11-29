@@ -1,3 +1,5 @@
+HISTORICAL RELEASE — V3.7.2f is superseded by V3.7.2g. The temporary PIN gate was restored on the NEO ILMA homepage.
+
 NEO ILMA V3.7.2f — GAS PIN as single source of truth + API timeout budget
 
 ISSUE OBSERVED

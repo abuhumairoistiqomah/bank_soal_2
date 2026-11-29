@@ -46,3 +46,12 @@ See README_V3_7_2d_API_500_DIAGNOSTIC.txt for debugging steps.
 
 ## V3.7.2f — Stable teacher portal link
 See `README_V3_7_2f_STABLE_SUBMISSION_LINK.txt` before deploying. The teacher PIN remains enforced in the separate GAS portal.
+
+
+## V3.7.2g — Vercel Node ESM & PIN Gate (Current)
+
+The V3.7.2f direct-link behavior is superseded. This release restores the
+**server-verified PIN dialog on the NEO ILMA homepage** and fixes extensionless
+relative imports that crashed Vercel `/api/worksheets` before request handling.
+See `README_V3_7_2g_VERCEL_ESM_PIN_RESTORE.md` for the security limitation and
+deployment tests. `/api/health` reports `3.7.2g`.

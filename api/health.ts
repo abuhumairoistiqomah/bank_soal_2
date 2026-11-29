@@ -20,7 +20,7 @@ export default function handler(req: IncomingMessage, res: ServerResponse): void
     status: "ok",
     service: "neo-ilma-api",
     check: "runtime-only",
-    version: "3.7.2f",
+    version: "3.7.2g",
     timestamp: new Date().toISOString(),
   }));
 }

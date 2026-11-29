@@ -74,11 +74,12 @@ await check("Long opaque errors are bounded", async () => {
     return true;
   });
 });
-await check("Legacy parser remains but the browser no longer depends on it", async () => {
+await check("PIN dialog uses the robust response parser again", async () => {
   const component = fs.readFileSync(path.join(root,"src/components/SubmissionPortalDialog.tsx"),"utf8");
-  assert.doesNotMatch(component,/readSubmissionAccessResponse/);
-  assert.doesNotMatch(component,/api\/submission-access/);
-  assert.match(component,/getTeacherPortalUrl/);
+  assert.match(component,/readSubmissionAccessResponse/);
+  assert.match(component,/api\/submission-access/);
+  assert.match(component,/type="password"/);
+  assert.doesNotMatch(component,/getTeacherPortalUrl/);
 });
 await check("Legacy backend still exists and resource API keeps its contract", async () => {
   assert.ok(fs.existsSync(path.join(root,"api/worksheets.ts")));

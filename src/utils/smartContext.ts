@@ -10,7 +10,7 @@
  */
 
 import type { Worksheet } from "../types";
-import { resourceMatchesClass } from "./classTargets";
+import { resourceMatchesClass } from "./classTargets.js";
 
 export type CanonicalSemester = "1" | "2";
 

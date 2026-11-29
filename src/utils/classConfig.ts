@@ -81,7 +81,7 @@ import {
   getTargetClasses,
   normalizeClassName,
   resourceMatchesClass,
-} from "./classTargets";
+} from "./classTargets.js";
 
 export {
   getTargetClasses,

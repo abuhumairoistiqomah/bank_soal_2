@@ -40,7 +40,7 @@ const pure = moduleFromFile("src/utils/submissionPortal.server.ts");
 
 async function runEndpoint(method, body) {
   const api = moduleFromFile("api/submission-access.ts", {
-    "../src/utils/submissionPortal.server": pure,
+    "../src/utils/submissionPortal.server.js": pure,
   });
   const headers = {};
   let statusCode = 200;
@@ -119,7 +119,7 @@ try {
     assert.ok(src.includes("<SubmissionPortalDialog"));
     assert.ok(src.includes("onOpenSubmission={() => setSubmissionGateOpen(true)}"));
   });
-  await test("Direct /submission address opens GAS portal link dialog", () => {
+  await test("Direct /submission opens teacher PIN dialog", () => {
     const src = fs.readFileSync(path.join(root,"src/App.tsx"),"utf8");
     assert.ok(src.includes("submissionGateOpen"));
     assert.ok(src.includes("window.location.pathname"));
@@ -136,14 +136,14 @@ try {
     assert.ok(server.includes('app.post("/api/submission-access"'));
     assert.ok(server.includes("verifySubmissionPin(req.body?.pin)"));
   });
-  await test("GAS portal dialog opens trusted link in a new tab", () => {
+  await test("PIN dialog reveals trusted link only after server verification", () => {
     const src = fs.readFileSync(path.join(root, "src/components/SubmissionPortalDialog.tsx"),"utf8");
     assert.ok(src.includes('target="_blank"'));
     assert.ok(src.includes('rel="noopener noreferrer"'));
-    assert.ok(src.includes("getTeacherPortalUrl"));
-    assert.ok(src.includes("href={url}"));
-    assert.ok(!src.includes("/api/submission-access"));
-    assert.ok(!src.includes('type="password"'));
+    assert.ok(src.includes("readSubmissionAccessResponse"));
+    assert.ok(src.includes("href={verifiedUrl}"));
+    assert.ok(src.includes("/api/submission-access"));
+    assert.ok(src.includes('type="password"'));
   });
   await test("No changes to revision, cache, and refresh logic", () => {
     const src = fs.readFileSync(path.join(root,"src/App.tsx"),"utf8");
