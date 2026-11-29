@@ -1,0 +1,14 @@
+NEO ILMA V3.7.2j - PATCH MANIFEST (apply only on V3.7.2i)
+
+Changed files:
+  src/components/ResourceCard.tsx
+  package.json                       (adds exam classifier test to npm test)
+New files:
+  src/utils/examPreparation.ts
+  scripts/test_v3_7_2j_exam_cards.mjs
+  README_V3_7_2j_EXAM_LAVENDER.md
+  PATCH_MANIFEST_V3_7_2j.txt
+Deleted files: NONE
+
+No changes to api/, server.ts, GAS, cache, PIN, link, or resource-fetching logic.
+Use PERSONAL full ZIP for an AI Studio fresh import; SHAREABLE is sanitized.

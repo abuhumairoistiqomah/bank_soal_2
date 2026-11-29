@@ -1,6 +1,7 @@
 import React from "react";
 import { Worksheet } from "../types";
 import { classifyResourcePurpose } from "../utils/resourcePurpose";
+import { isExamPreparationResource } from "../utils/examPreparation";
 import {
   normalizeSubject,
   normalizeChapter,
@@ -67,6 +68,24 @@ const cardPurposeStyle = {
   },
 } as const;
 
+// Exam preparation is a *context*, not an instruction. Preserve the existing
+// action/study label as a secondary badge on lavender exam cards.
+const examCardStyle = {
+  card: "border-violet-300 bg-[#F1ECFF] hover:border-violet-400 hover:shadow-violet-100/75",
+  divider: "border-violet-200/90",
+  title: "group-hover:text-violet-900",
+  badge: "border-violet-300 bg-violet-100 text-violet-900",
+  badgeIcon: "text-violet-800",
+  button: "bg-violet-700 hover:bg-violet-800 shadow-violet-100 focus-visible:ring-violet-700",
+  buttonIcon: "text-violet-100",
+  buttonText: "Buka",
+} as const;
+
+const examSecondaryBadge = {
+  action: "border-emerald-300 bg-emerald-100 text-emerald-900",
+  study: "border-amber-300 bg-amber-100 text-amber-950",
+} as const;
+
 export function renderFormatBadge(typeString: string) {
   const normCompare = normalizeCompare(typeString);
   const isQuiz = normCompare.includes("quiz") || normCompare.includes("quizizz") || normCompare.includes("kuis");
@@ -123,7 +142,16 @@ export default function ResourceCard({ worksheet, selectedClass }: ResourceCardP
     taskName: worksheet.taskName,
     topic: worksheet.topic,
   });
-  const styles = cardPurposeStyle[resourcePurpose];
+  const isExamPreparation = isExamPreparationResource({
+    type: worksheet.type,
+    taskName: worksheet.taskName,
+    topic: worksheet.topic,
+    chapter: worksheet.chapter,
+  });
+  const styles = isExamPreparation ? examCardStyle : cardPurposeStyle[resourcePurpose];
+  const actionText = isExamPreparation
+    ? (resourcePurpose === "action" ? "Kerjakan" : resourcePurpose === "study" ? "Pelajari" : "Buka")
+    : styles.buttonText;
 
   return (
     <div
@@ -145,14 +173,25 @@ export default function ResourceCard({ worksheet, selectedClass }: ResourceCardP
           </div>
         </div>
 
-        {/* Purpose label is explicit; never mislabel a format-only PDF as homework. */}
-        {resourcePurpose !== "unspecified" && (
+        {/* Exam context overrides the card color without losing its purpose. */}
+        {isExamPreparation && (
           <div className="pt-3">
             <span className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide ${styles.badge}`}>
+              <GraduationCap className={`h-3.5 w-3.5 shrink-0 ${styles.badgeIcon}`} aria-hidden="true" />
+              Persiapan Ujian
+            </span>
+          </div>
+        )}
+        {/* Purpose label is explicit; never mislabel a format-only PDF as homework. */}
+        {resourcePurpose !== "unspecified" && (
+          <div className={isExamPreparation ? "pt-2" : "pt-3"}>
+            <span className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide ${
+              isExamPreparation ? examSecondaryBadge[resourcePurpose] : styles.badge
+            }`}>
               {resourcePurpose === "action" ? (
-                <ClipboardCheck className={`h-3.5 w-3.5 shrink-0 ${styles.badgeIcon}`} aria-hidden="true" />
+                <ClipboardCheck className={`h-3.5 w-3.5 shrink-0 ${isExamPreparation ? "text-emerald-800" : styles.badgeIcon}`} aria-hidden="true" />
               ) : (
-                <BookOpen className={`h-3.5 w-3.5 shrink-0 ${styles.badgeIcon}`} aria-hidden="true" />
+                <BookOpen className={`h-3.5 w-3.5 shrink-0 ${isExamPreparation ? "text-amber-800" : styles.badgeIcon}`} aria-hidden="true" />
               )}
               {resourcePurpose === "action" ? "Untuk Dikerjakan" : "Untuk Dipelajari"}
             </span>
@@ -257,7 +296,7 @@ export default function ResourceCard({ worksheet, selectedClass }: ResourceCardP
           aria-label={`Buka ${displayTaskName}`}
           className={`inline-flex items-center gap-1.5 min-h-[40px] rounded-xl px-4 py-2 text-xs font-extrabold text-white transition-all shadow-xs active:scale-97 cursor-pointer focus-visible:ring-2 focus-visible:outline-none ${styles.button}`}
         >
-          <span>{styles.buttonText}</span>
+          <span>{actionText}</span>
           <ExternalLink className={`h-3.5 w-3.5 ${styles.buttonIcon}`} />
         </a>
       </div>
