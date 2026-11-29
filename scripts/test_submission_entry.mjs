@@ -116,17 +116,17 @@ try {
   await test("CTA stays after parent material/stats", () => {
     const src = fs.readFileSync(path.join(root,"src/App.tsx"),"utf8");
     assert.ok(src.indexOf("<TeacherSubmissionShortcut") > src.indexOf("<DashboardStats"));
-    assert.ok(src.includes("<SubmissionPinDialog"));
+    assert.ok(src.includes("<SubmissionPortalDialog"));
     assert.ok(src.includes("onOpenSubmission={() => setSubmissionGateOpen(true)}"));
   });
-  await test("Direct /submission address opens PIN gate", () => {
+  await test("Direct /submission address opens GAS portal link dialog", () => {
     const src = fs.readFileSync(path.join(root,"src/App.tsx"),"utf8");
     assert.ok(src.includes("submissionGateOpen"));
     assert.ok(src.includes("window.location.pathname"));
     assert.ok(src.includes("submission\\/?$"));
   });
   await test("Browser source does not contain access PIN", () => {
-    for (const rel of ["src/App.tsx", "src/components/SubmissionPinDialog.tsx", "src/components/TeacherSubmissionShortcut.tsx", "src/components/ClassSelectionDialog.tsx"]) {
+    for (const rel of ["src/App.tsx", "src/components/SubmissionPortalDialog.tsx", "src/components/TeacherSubmissionShortcut.tsx", "src/components/ClassSelectionDialog.tsx"]) {
       const src = fs.readFileSync(path.join(root, rel),"utf8");
       assert.equal(src.includes("787898"), false, rel + " must not include private PIN");
     }
@@ -136,13 +136,14 @@ try {
     assert.ok(server.includes('app.post("/api/submission-access"'));
     assert.ok(server.includes("verifySubmissionPin(req.body?.pin)"));
   });
-  await test("PIN dialog protects new tab link", () => {
-    const src = fs.readFileSync(path.join(root, "src/components/SubmissionPinDialog.tsx"),"utf8");
+  await test("GAS portal dialog opens trusted link in a new tab", () => {
+    const src = fs.readFileSync(path.join(root, "src/components/SubmissionPortalDialog.tsx"),"utf8");
     assert.ok(src.includes('target="_blank"'));
     assert.ok(src.includes('rel="noopener noreferrer"'));
-    assert.ok(src.includes('type="password"'));
-    assert.ok(src.includes("isTrustedPortalUrl"));
-    assert.ok(src.includes("/api/submission-access"));
+    assert.ok(src.includes("getTeacherPortalUrl"));
+    assert.ok(src.includes("href={url}"));
+    assert.ok(!src.includes("/api/submission-access"));
+    assert.ok(!src.includes('type="password"'));
   });
   await test("No changes to revision, cache, and refresh logic", () => {
     const src = fs.readFileSync(path.join(root,"src/App.tsx"),"utf8");

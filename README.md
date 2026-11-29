@@ -42,3 +42,7 @@ Baca `README_V3_7_2c_CARD_PURPOSE.txt` untuk detail dan skenario uji.
 - The SHAREABLE archive keeps the previous release's sanitized portal URL/PIN.
 
 See README_V3_7_2d_API_500_DIAGNOSTIC.txt for debugging steps.
+
+
+## V3.7.2f — Stable teacher portal link
+See `README_V3_7_2f_STABLE_SUBMISSION_LINK.txt` before deploying. The teacher PIN remains enforced in the separate GAS portal.

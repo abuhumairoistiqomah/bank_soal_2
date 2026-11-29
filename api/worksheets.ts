@@ -93,12 +93,12 @@ async function fetchWithTimeout(url: string, timeoutMs: number): Promise<Respons
 }
 
 async function fetchGasWithRetry(gasUrl: string): Promise<unknown[]> {
-  const attempts = 2;
+  const attempts = 1; // Fail fast; do not exceed serverless execution budgets.
   let lastError: unknown;
 
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
-      const response = await fetchWithTimeout(gasUrl, 15_000);
+      const response = await fetchWithTimeout(gasUrl, 8_000);
 
       if (!response.ok) {
         throw new Error(`Google Apps Script returned HTTP ${response.status}`);

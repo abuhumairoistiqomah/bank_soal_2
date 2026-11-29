@@ -11,7 +11,7 @@ import DataFreshnessBar from "./components/DataFreshnessBar";
 import MyClassesPanel from "./components/MyClassesPanel";
 import ClassSelectionDialog from "./components/ClassSelectionDialog";
 import TeacherSubmissionShortcut from "./components/TeacherSubmissionShortcut";
-import SubmissionPinDialog from "./components/SubmissionPinDialog";
+import SubmissionPortalDialog from "./components/SubmissionPortalDialog";
 import ClassRequiredState from "./components/ClassRequiredState";
 import WorksheetList from "./components/WorksheetList";
 import HistoricalExplorer from "./components/HistoricalExplorer";
@@ -262,7 +262,7 @@ export default function App() {
     useState<"dashboard" | "settings">("dashboard");
 
   // Submission entry is deliberately separate from learning and search state.
-  // /submission is a convenient address for school staff to open the PIN gate.
+  // /submission opens the teacher portal link, whose GAS page enforces the PIN.
   const [submissionGateOpen, setSubmissionGateOpen] = useState(() => {
     if (typeof window === "undefined") return false;
     const typedSubmissionPath = /(?:^|\/)submission\/?$/i.test(window.location.pathname);
@@ -1052,7 +1052,7 @@ export default function App() {
         onOpenSubmission={() => setSubmissionGateOpen(true)}
       />
 
-      <SubmissionPinDialog
+      <SubmissionPortalDialog
         open={submissionGateOpen}
         onClose={() => setSubmissionGateOpen(false)}
       />

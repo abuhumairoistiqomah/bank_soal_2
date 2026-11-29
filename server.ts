@@ -20,7 +20,8 @@ app.use(express.json());
 
 // Health Check API
 app.get("/api/health", (req, res) => {
-  res.json({ status: "ok", time: new Date().toISOString() });
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ success: true, status: "ok", service: "neo-ilma-api", check: "runtime-only", version: "3.7.2f", timestamp: new Date().toISOString() });
 });
 
 // Temporary teacher entry gate. Never expose the PIN in the browser bundle.
