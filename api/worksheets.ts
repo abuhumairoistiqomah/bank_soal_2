@@ -1,11 +1,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { buildResourceMetadata } from "../src/utils/resourceMetadata.js";
-import { gasRevisionUrl, parseDataRevisionStatus } from "../src/utils/dataRevision.js";
+import { buildResourceMetadata } from "../src/utils/resourceMetadata";
+import { gasRevisionUrl, parseDataRevisionStatus } from "../src/utils/dataRevision";
 import {
   filterResourcesByContext,
   parseContextualFilters,
   responseContext,
-} from "../src/utils/contextualApi.js";
+} from "../src/utils/contextualApi";
 
 const DEFAULT_GAS_URL =
   process.env.APPS_SCRIPT_URL ||
@@ -93,12 +93,12 @@ async function fetchWithTimeout(url: string, timeoutMs: number): Promise<Respons
 }
 
 async function fetchGasWithRetry(gasUrl: string): Promise<unknown[]> {
-  const attempts = 1; // Fail fast; do not exceed serverless execution budgets.
+  const attempts = 2;
   let lastError: unknown;
 
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
-      const response = await fetchWithTimeout(gasUrl, 8_000);
+      const response = await fetchWithTimeout(gasUrl, 15_000);
 
       if (!response.ok) {
         throw new Error(`Google Apps Script returned HTTP ${response.status}`);

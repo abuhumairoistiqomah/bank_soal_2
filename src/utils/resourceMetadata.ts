@@ -4,8 +4,8 @@
  * relevant classes); totalResources always counts physical MASTER rows once.
  */
 import type { Worksheet } from "../types";
-import { getTargetClasses } from "./classTargets.js";
-import { normalizeAcademicYear, normalizeSubject, normalizeChapter, normalizeTopic } from "./resourceFilters.js";
+import { getTargetClasses } from "./classTargets";
+import { normalizeAcademicYear, normalizeSubject, normalizeChapter, normalizeTopic } from "./resourceFilters";
 
 export interface ResourceMetadata {
   version: 1;

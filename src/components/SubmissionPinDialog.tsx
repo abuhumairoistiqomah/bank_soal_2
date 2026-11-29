@@ -1,89 +1,61 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, KeyRound, LockKeyhole, X } from "lucide-react";
+import { SUBMISSION_ACCESS_PIN, SUBMISSION_PORTAL_URL } from "../config/submissionBridge";
+import { isTrustedSubmissionPortalUrl, isValidSubmissionPin } from "../utils/submissionBridge";
 
 interface SubmissionPinDialogProps {
   open: boolean;
   onClose: () => void;
 }
 
-function isTrustedPortalUrl(candidate: unknown): candidate is string {
-  if (typeof candidate !== "string") return false;
-  try {
-    const parsed = new URL(candidate);
-    return parsed.protocol === "https:" &&
-      parsed.hostname === "script.google.com" &&
-      /^\/macros\/s\/[^/]+\/exec$/.test(parsed.pathname);
-  } catch {
-    return false;
-  }
-}
-
+/**
+ * Deliberately contains NO fetch, google.script.run, API calls or persistence.
+ * NEO ILMA only checks a lightweight local PIN before showing an external link.
+ * Anyone who knows the GAS URL can still access it directly.
+ */
 export default function SubmissionPinDialog({ open, onClose }: SubmissionPinDialogProps) {
   const [pin, setPin] = useState("");
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
-  const [verifiedUrl, setVerifiedUrl] = useState("");
-  const pinRef = useRef<HTMLInputElement>(null);
-  const wasOpen = useRef(false);
+  const [linkUnlocked, setLinkUnlocked] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!open) {
-      wasOpen.current = false;
-      return;
-    }
-    if (!wasOpen.current) {
-      setPin("");
-      setError("");
-      setVerifiedUrl("");
-      wasOpen.current = true;
-    }
-    const oldOverflow = document.body.style.overflow;
+    if (!open) return;
+    setPin("");
+    setError("");
+    setLinkUnlocked(false);
+    const priorOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    pinRef.current?.focus();
-    return () => { document.body.style.overflow = oldOverflow; };
+    // Wait for the newly rendered input to exist before focusing it.
+    const frame = window.requestAnimationFrame(() => inputRef.current?.focus());
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.body.style.overflow = priorOverflow;
+    };
   }, [open]);
 
   if (!open) return null;
 
-  const handleSubmit = async (event: React.FormEvent) => {
+  function handleUnlock(event: React.FormEvent) {
     event.preventDefault();
-    if (submitting) return;
-    if (!/^\d{6}$/.test(pin)) {
-      setError("Masukkan PIN akses enam digit.");
+    if (!isTrustedSubmissionPortalUrl(SUBMISSION_PORTAL_URL)) {
+      setError("Alamat Submission Portal belum dikonfigurasi dengan benar.");
       return;
     }
-    setSubmitting(true);
-    setError("");
-    setVerifiedUrl("");
-    try {
-      const response = await fetch("/api/submission-access", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        cache: "no-store",
-        body: JSON.stringify({ pin }),
-      });
-      const result = await response.json() as { success?: boolean; url?: unknown; error?: string };
-      if (!response.ok || result.success !== true) {
-        throw new Error(response.status === 401 ? "PIN akses tidak sesuai." : (result.error || "Gagal memverifikasi akses."));
-      }
-      if (!isTrustedPortalUrl(result.url)) {
-        throw new Error("Alamat Submission Portal tidak valid.");
-      }
-      // Avoid popup blockers caused by asynchronous verification: show a
-      // trusted, user-clickable target=_blank link after PIN is verified.
-      setVerifiedUrl(result.url);
-      setPin("");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Tidak dapat memverifikasi PIN. Coba lagi.");
-    } finally {
-      setSubmitting(false);
+    if (!isValidSubmissionPin(pin, SUBMISSION_ACCESS_PIN)) {
+      setError("PIN tidak sesuai. Silakan coba lagi.");
+      return;
     }
-  };
+    setPin("");
+    setError("");
+    setLinkUnlocked(true);
+  }
 
   return (
-    <div className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm" onMouseDown={(event) => {
-      if (event.target === event.currentTarget) onClose();
-    }}>
+    <div
+      className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm"
+      onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
+    >
       <div
         role="dialog"
         aria-modal="true"
@@ -100,43 +72,45 @@ export default function SubmissionPinDialog({ open, onClose }: SubmissionPinDial
             <X className="h-5 w-5" />
           </button>
         </div>
-        <p className="mt-4 text-[10px] font-black uppercase tracking-widest text-slate-500">Akses Khusus Guru</p>
+        <p className="mt-4 text-[10px] font-black uppercase tracking-widest text-slate-500">Akses Guru</p>
         <h2 id="submission-gate-title" className="mt-1 text-xl font-black tracking-tight text-slate-950">Masuk ke Submission Portal</h2>
         <p id="submission-gate-description" className="mt-2 text-xs font-medium leading-relaxed text-slate-600">
-          Masukkan PIN dari admin sekolah sebelum membuka portal pengumpulan materi.
+          Masukkan PIN sekolah untuk membuka tautan ke Submission Portal yang terpisah.
         </p>
 
-        {verifiedUrl ? (
+        {linkUnlocked ? (
           <div className="mt-6 space-y-3">
-            <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-bold text-emerald-800">PIN terverifikasi. Portal siap dibuka.</p>
+            <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-bold text-emerald-800">
+              PIN sesuai. Tautan Portal Guru sudah terbuka.
+            </p>
             <a
               id="submission-verified-link"
-              href={verifiedUrl}
+              href={SUBMISSION_PORTAL_URL}
               target="_blank"
               rel="noopener noreferrer"
               onClick={onClose}
               className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-black text-white transition-colors hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-600"
             >
-              Buka Submission Portal
-              <ArrowUpRight className="h-4 w-4" />
+              Buka Submission Portal <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
             </a>
-            <p className="text-center text-[11px] font-medium text-slate-500">Membuka tab baru. Halaman belajar ini tetap terbuka.</p>
+            <p className="text-center text-[11px] font-medium text-slate-500">Portal terbuka di tab baru; NEO ILMA tetap terbuka.</p>
           </div>
         ) : (
-          <form className="mt-5 space-y-3" onSubmit={(event) => { void handleSubmit(event); }}>
-            <label htmlFor="submission-access-pin" className="flex items-center gap-1.5 text-xs font-black text-slate-700"><KeyRound className="h-3.5 w-3.5" /> PIN Submission</label>
+          <form className="mt-5 space-y-3" onSubmit={handleUnlock}>
+            <label htmlFor="submission-access-pin" className="flex items-center gap-1.5 text-xs font-black text-slate-700">
+              <KeyRound className="h-3.5 w-3.5" aria-hidden="true" /> PIN Portal Guru
+            </label>
             <input
-              ref={pinRef}
               id="submission-access-pin"
+              ref={inputRef}
               type="password"
               inputMode="numeric"
               autoComplete="off"
               maxLength={6}
               pattern="[0-9]{6}"
-              required
               value={pin}
               onChange={(event) => { setPin(event.target.value.replace(/\D/g, "").slice(0, 6)); setError(""); }}
-              placeholder="6 digit PIN"
+              placeholder="Masukkan 6 digit PIN"
               aria-invalid={Boolean(error)}
               className="min-h-[48px] w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-center text-lg font-black tracking-[0.3em] text-slate-800 focus:border-slate-600 focus:outline-none focus:ring-2 focus:ring-slate-500/20"
             />
@@ -144,14 +118,14 @@ export default function SubmissionPinDialog({ open, onClose }: SubmissionPinDial
             <button
               id="btn-verify-submission-pin"
               type="submit"
-              disabled={submitting || pin.length !== 6}
+              disabled={pin.length !== 6}
               className="inline-flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-black text-white transition-colors hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {submitting ? "Memverifikasi PIN..." : "Verifikasi PIN"}
+              Buka Akses
             </button>
           </form>
         )}
-        <p className="mt-4 text-center text-[10px] font-medium text-slate-500">PIN akses guru berbeda dari PIN Admin Approval.</p>
+        <p className="mt-4 text-center text-[10px] font-medium text-slate-500">PIN lokal ini hanya membatasi tautan di NEO ILMA; keamanan GAS dikelola terpisah.</p>
       </div>
     </div>
   );

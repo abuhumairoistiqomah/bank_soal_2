@@ -20,27 +20,7 @@ app.use(express.json());
 
 // Health Check API
 app.get("/api/health", (req, res) => {
-  res.setHeader("Cache-Control", "no-store");
-  res.json({ success: true, status: "ok", service: "neo-ilma-api", check: "runtime-only", version: "3.7.2g", timestamp: new Date().toISOString() });
-});
-
-// Temporary teacher entry gate. Never expose the PIN in the browser bundle.
-// The GAS Submission Portal must separately enforce access because its public
-// /exec URL remains directly reachable outside NEO ILMA.
-app.post("/api/submission-access", async (req, res) => {
-  res.setHeader("Cache-Control", "no-store");
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  try {
-    // Lazy-load the teacher gate: failures in that optional route must not
-    // prevent the independent Resource API from starting in AI Studio.
-    const { getSubmissionPortalUrl, verifySubmissionPin } = await import("./src/utils/submissionPortal.server.js");
-    if (!verifySubmissionPin(req.body?.pin)) {
-      return res.status(401).json({ success: false, error: "PIN akses tidak sesuai." });
-    }
-    return res.json({ success: true, url: getSubmissionPortalUrl() });
-  } catch {
-    return res.status(500).json({ success: false, error: "Portal Guru sementara tidak tersedia." });
-  }
+  res.json({ status: "ok", time: new Date().toISOString() });
 });
 
 // Fetch Worksheets API Proxy

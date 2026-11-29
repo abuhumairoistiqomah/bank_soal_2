@@ -9,7 +9,7 @@
     "start": "node dist/server.cjs",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx scripts/test_cases.ts && node scripts/test_v3_5_3_structure.mjs && node scripts/test_v3_5_4_structure.mjs && node scripts/test_v3_5_5_structure.mjs && tsx scripts/test_v3_6_1_context_api.mjs && tsx scripts/test_v3_6_1_api_handler.ts && tsx scripts/test_v3_6_2_contextual_fetch.ts && node scripts/test_v3_6_2_structure.mjs && tsx scripts/test_v3_6_3_cache.ts && node scripts/test_v3_6_3_structure.mjs && tsx scripts/test_v3_7_1_revision.ts && node scripts/test_v3_7_1_structure.mjs && node scripts/test_submission_entry.mjs && node scripts/test_v3_7_2c_resource_purpose.mjs && node scripts/test_v3_7_2d_api_diagnostics.mjs && node scripts/test_v3_7_2e_submission_response.mjs && node scripts/test_v3_7_2f_resource_handler.mjs && node scripts/test_v3_7_2g_esm_and_pin.mjs"
+    "test": "tsx scripts/test_cases.ts && node scripts/test_v3_5_3_structure.mjs && node scripts/test_v3_5_4_structure.mjs && node scripts/test_v3_5_5_structure.mjs && tsx scripts/test_v3_6_1_context_api.mjs && tsx scripts/test_v3_6_1_api_handler.ts && tsx scripts/test_v3_6_2_contextual_fetch.ts && node scripts/test_v3_6_2_structure.mjs && tsx scripts/test_v3_6_3_cache.ts && node scripts/test_v3_6_3_structure.mjs && tsx scripts/test_v3_7_1_revision.ts && node scripts/test_v3_7_1_structure.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

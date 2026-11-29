@@ -255,7 +255,7 @@ export default function ResourceCard({ worksheet, selectedClass }: ResourceCardP
           target="_blank"
           rel="noopener noreferrer"
           aria-label={`Buka ${displayTaskName}`}
-          className="inline-flex items-center gap-1.5 min-h-[40px] rounded-xl bg-blue-600 px-4 py-2 text-xs font-extrabold text-white transition-all hover:bg-blue-700 shadow-xs shadow-blue-100 active:scale-97 cursor-pointer focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:outline-none"
+          className={`inline-flex items-center gap-1.5 min-h-[40px] rounded-xl px-4 py-2 text-xs font-extrabold text-white transition-all shadow-xs active:scale-97 cursor-pointer focus-visible:ring-2 focus-visible:outline-none ${styles.button}`}
         >
           <span>{styles.buttonText}</span>
           <ExternalLink className={`h-3.5 w-3.5 ${styles.buttonIcon}`} />

@@ -2,14 +2,14 @@ import { Worksheet } from "../types";
 import {
   CLASS_ORDER,
   normalizeSingleClass,
-} from "./classConfig.js";
+} from "./classConfig";
 import {
   getTargetClasses,
   normalizeClassName,
   resourceMatchesClass,
   formatGradeDisplay,
-} from "./classTargets.js";
-import { classifySemester, resourceMatchesSemester } from "./smartContext.js";
+} from "./classTargets";
+import { classifySemester, resourceMatchesSemester } from "./smartContext";
 
 // Direct alias references for internal & external compatibility
 export const parseClassesFromGrade = getTargetClasses;

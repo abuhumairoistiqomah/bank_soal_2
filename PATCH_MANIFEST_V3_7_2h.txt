@@ -1,0 +1,35 @@
+NEO ILMA V3.7.2h — CLEAN FRONTEND BRIDGE PATCH
+Baseline: V3.7.1 Revision Foundation, verified in AI Studio
+Changed files: 11
+Removed files: 0
+Only copy these paths onto the same paths in the existing V3.7.1 project.
+No backend, cache, GAS or Vercel config changes. Do NOT copy old V3.7.2g backend.
+Frontend PIN is a convenience gate only, visible in JS bundle.
+
+File manifest:
+  README_V3_7_2h_FRONTEND_ONLY.md
+  scripts/test_v3_7_2h_frontend_bridge.mjs
+  scripts/test_v3_7_2h_resource_purpose.mjs
+  src/App.tsx
+  src/components/ClassSelectionDialog.tsx
+  src/components/ResourceCard.tsx
+  src/components/SubmissionPinDialog.tsx
+  src/components/TeacherSubmissionShortcut.tsx
+  src/config/submissionBridge.ts
+  src/utils/resourcePurpose.ts
+  src/utils/submissionBridge.ts
+
+Protected baseline SHA256 (same in V3.7.1 and V3.7.2h):
+  api/index.ts = 7d58d359f41f2250780e86f407dbd4fd3004ac956ea38bb5cdd2474eeb5d749d
+  api/worksheets.ts = 49a3280e7caf6b3be0d0416ee9d42463edfb1ccd2294515e0106e3631977809f
+  server.ts = bd3e9500662a7062a95b37e5dbfc801936ec9a78222354ee852e7243e888b404
+  Code.gs = 082394c170673fa927d91092e2afd22cbbba0aa2ea0576dd0bcea303fb2175d8
+  src/utils/smartCache.ts = 38ae5f2cabefa0ab7cad8074b365b94885c860314bed6dca32b1651284a6d509
+  src/utils/resourceMetadata.ts = 4a5277cb91d9dd37ebaabe8a5a9af37f9f013014eea6f9f7266961c5987ecd97
+  src/utils/contextualApi.ts = fba8a04261e5996db4ca918603ad7d0d3f41f036539e4a759ba905c11ee78445
+  package.json = 01950d30689ce9e0edf691d2fc2460ae8246edfd3969da7c25c1b888d89f7550
+  vercel.json = 689b112dee7168206c0e5facb15398f71208578e88bb97bfc94d12ddf5fd1da1
+  src/assets/apps-script/Code.gs = ce52057a5290ca94fcaa34cc964ded304d4ced19ab6ae45f6b6c503ea87aab26
+  src/components/WorksheetList.tsx = 35387b2934ae45b21e956fcea765b25369cbd3ad9a9c91a02b2c6ff81d1642c6
+  src/components/HistoricalExplorer.tsx = a8d2a0f36d99c84b57eb8cfcedefac61f6211e998a8452a0566005b61e4936ae
+  src/components/FreeSearchExplorer.tsx = 510b4659d7edf3b48aec46c07ea984b087e59eb9a1f51e2ff9be4069d2995a50
