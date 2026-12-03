@@ -130,7 +130,7 @@ export default function SubjectHome({
                 }
                 className={`group flex min-h-[132px] cursor-pointer flex-col rounded-2xl border p-4 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 active:translate-y-0 ${
                   item.count === 0
-                    ? "border-slate-200 bg-slate-50/70 hover:border-blue-300 hover:bg-blue-50/60"
+                    ? "border-rose-200 bg-rose-50 hover:border-rose-300 hover:bg-rose-100/70"
                     : "border-slate-200 bg-white hover:border-blue-300 hover:bg-blue-50/40"
                 }`}
                 aria-label={item.count === 0
@@ -139,7 +139,7 @@ export default function SubjectHome({
                 }
               >
                 <div className="flex w-full items-start justify-between gap-2">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-100 text-xs font-black text-blue-700 transition-colors group-hover:bg-blue-600 group-hover:text-white">
+                  <div className={`flex h-10 w-10 items-center justify-center rounded-xl text-xs font-black transition-colors group-hover:text-white ${item.count === 0 ? "bg-rose-100 text-rose-700 group-hover:bg-rose-600" : "bg-blue-100 text-blue-700 group-hover:bg-blue-600"}`}>
                     {subjectInitials(item.name)}
                   </div>
 
@@ -150,7 +150,7 @@ export default function SubjectHome({
                   <div className="line-clamp-2 text-sm font-black leading-tight text-slate-900">
                     {item.name}
                   </div>
-                  <div className={`mt-1 flex items-center gap-1 text-[11px] font-bold ${item.count === 0 ? "text-amber-700" : "text-slate-500"}`}>
+                  <div className={`mt-1 flex items-center gap-1 text-[11px] font-bold ${item.count === 0 ? "text-rose-700" : "text-slate-500"}`}>
                     {item.count === 0 ? (
                       <><AlertCircle className="h-3 w-3 shrink-0" />Belum ada materi</>
                     ) : (

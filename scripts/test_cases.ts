@@ -789,7 +789,7 @@ const v351Rows: Worksheet[] = [
 ];
 const v351Date = new Date("2026-10-19T12:00:00");
 const v351Context = getSmartLearningContext(v351Date);
-const v351Home = getSubjectHomeData(v351Rows, "2 Inter", v351Date);
+const v351Home = getSubjectHomeData(v351Rows, "2 Inter", v351Date, {});
 const v351ByName = (name: string) => v351Home.list.find(x => x.name === name);
 
 assert(v351ByName("MATH")?.count === 0,
